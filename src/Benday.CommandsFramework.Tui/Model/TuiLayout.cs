@@ -82,7 +82,7 @@ public static class TuiLayout
             return text;
         }
 
-        return string.Concat(text.AsSpan(0, room - 1).TrimEnd(), "…");
+        return string.Concat(text.Substring(0, room - 1).TrimEnd(), "…");
     }
 
     /// <summary>

@@ -33,18 +33,16 @@ public static class TuiCommandLine
             tokens.AddRange(commandPath.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         }
 
-        var supplied = fields.Where(IsWorthWriting).ToList();
+        var (bare, named) = GetTypedFields(fields);
 
         // positional values are typed without a name and are read in the order they appear,
         // so they have to come before the named ones and in their declared order
-        foreach (var field in supplied
-            .Where(x => x.IsPositional == true)
-            .OrderBy(x => x.Position))
+        foreach (var field in bare)
         {
             tokens.Add(field.Value);
         }
 
-        foreach (var field in supplied.Where(x => x.IsPositional == false))
+        foreach (var field in named)
         {
             // a boolean that is on is typed as a bare flag when the argument allows it, which
             // is the form people write
@@ -86,22 +84,29 @@ public static class TuiCommandLine
             builder.Append(' ').Append(commandPath);
         }
 
-        var supplied = fields.Where(IsWorthWriting).ToList();
+        var (bare, named) = GetTypedFields(fields);
 
-        foreach (var field in supplied
-            .Where(x => x.IsPositional == true)
-            .OrderBy(x => x.Position))
+        foreach (var field in bare)
         {
             builder.Append(' ').Append(Quote(field.Value));
         }
 
-        foreach (var field in supplied.Where(x => x.IsPositional == false))
+        foreach (var field in named)
         {
             builder.Append(' ');
 
             if (IsBareFlag(field) == true)
             {
                 builder.Append(syntax.FormatName(field.Name));
+
+                continue;
+            }
+
+            if (field.Widget == TuiFieldWidget.Toggle && field.Argument.AllowEmptyValue == true)
+            {
+                // a flag never takes the next token as its value, so turning one off only
+                // works when the value is attached
+                builder.Append(syntax.FormatNameValueAsSingleToken(field.Name, field.Value));
 
                 continue;
             }
@@ -115,33 +120,36 @@ public static class TuiCommandLine
     }
 
     /// <summary>
-    /// Whether a field's value belongs on the command line.
+    /// Splits the fields that have to be typed into the positional ones that can be typed as
+    /// bare values and the ones that need their name.
     /// </summary>
     /// <remarks>
-    /// A value the user did not supply is not something they would type. A boolean that is
-    /// off is the absence of the flag rather than a value, and a value that is only there
-    /// because it is the argument's own default would be noise -- leaving it out produces the
-    /// same run.
+    /// Positions count the values actually typed. Once one has been left out, everything
+    /// after it would be read into the wrong argument, so those are typed by name instead --
+    /// which every positional argument also accepts.
     /// </remarks>
-    private static bool IsWorthWriting(TuiField field)
+    private static (List<TuiField> Bare, List<TuiField> Named) GetTypedFields(
+        IEnumerable<TuiField> fields)
     {
-        if (field.Widget == TuiFieldWidget.Toggle)
+        var all = fields.ToList();
+
+        var bare = new List<TuiField>();
+
+        foreach (var field in all.Where(x => x.IsPositional == true).OrderBy(x => x.Position))
         {
-            return field.IsFlagSet;
+            if (field.HasToBeTyped == false || field.Position != bare.Count + 1)
+            {
+                break;
+            }
+
+            bare.Add(field);
         }
 
-        if (field.HasValue == false || string.IsNullOrEmpty(field.Value) == true)
-        {
-            return false;
-        }
+        var named = all
+            .Where(x => x.HasToBeTyped == true && bare.Contains(x) == false)
+            .ToList();
 
-        if (field.HasDefaultValue == true &&
-            string.Equals(field.Value, field.DefaultValue, StringComparison.Ordinal) == true)
-        {
-            return false;
-        }
-
-        return true;
+        return (bare, named);
     }
 
     /// <summary>

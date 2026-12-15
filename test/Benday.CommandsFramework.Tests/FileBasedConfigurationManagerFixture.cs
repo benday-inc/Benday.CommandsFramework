@@ -14,7 +14,10 @@ public class FileBasedConfigurationManagerFixture
         _SystemUnderTest = null;
     }
 
-    private const string APPLICATION_NAME = "BendayCommandsFrameworkTests-Deletable";
+    // each target framework runs in its own process at the same time, and they would otherwise
+    // be creating and deleting the same folder
+    private static readonly string APPLICATION_NAME =
+        $"BendayCommandsFrameworkTests-Deletable-net{Environment.Version.Major}";
 
     private FileBasedConfigurationManager? _SystemUnderTest;
 
@@ -64,7 +67,7 @@ public class FileBasedConfigurationManagerFixture
     public void ConfigFileExists_False()
     {
         // arrange
-        var applicationName = "BendayCommandsFrameworkTests-Deletable";
+        var applicationName = APPLICATION_NAME;
         var expected = FileBasedConfigurationManager.GetConfigurationFilePath(applicationName);
         DeleteDirectory();
 

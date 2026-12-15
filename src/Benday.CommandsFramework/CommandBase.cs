@@ -764,7 +764,30 @@ public abstract class CommandBase : IDisposable
             builder.AppendLine();
         }
 
+        DisplayArgumentAllowedValues(builder, arg, consoleWidth, argNameColumnWidth);
         DisplayArgumentDefaultValue(builder, arg, consoleWidth, argNameColumnWidth);
+    }
+
+    /// <summary>
+    /// Adds the '(allowed: a, b, c)' line for an argument that only accepts a fixed list of
+    /// values. The line is indented to align with the description column.
+    /// </summary>
+    private void DisplayArgumentAllowedValues(
+        StringBuilder builder,
+        IArgument arg,
+        int consoleWidth,
+        int argNameColumnWidth)
+    {
+        if (arg.AllowedValues.Length == 0)
+        {
+            return;
+        }
+
+        builder.Append(' ', argNameColumnWidth);
+        builder.AppendWrappedValue($"(allowed: {string.Join(", ", arg.AllowedValues)})",
+            consoleWidth, argNameColumnWidth);
+
+        builder.AppendLine();
     }
 
     /// <summary>
@@ -862,7 +885,8 @@ public abstract class CommandBase : IDisposable
                 // an argument that reads from stored configuration gets a message that says
                 // how to store it, rather than the generic one
                 returnValue.Add(
-                    temp.IsFromConfig == true && temp.HasValue == false
+                    temp.IsFromConfig == true && temp.HasValue == false &&
+                        temp is not IRejectedValueArgument { RejectedValue: not null }
                         ? ValidationFailure.ForMissingConfiguration(
                             temp, CommandFrameworkConstants.CommandName_SetConfig,
                             ExecutionInfo.Options.ArgumentSyntax)
@@ -943,16 +967,19 @@ public abstract class CommandBase : IDisposable
                 continue;
             }
 
+            var example = ExecutionInfo.Options.ArgumentSyntax.FormatNameValue(
+                argument.Name, "value");
+
             var what = argument.PathType == ArgumentPathType.Directory ? "directories" : "files";
 
             var message = matches.Count == 0
                 ? $"{argument.Name} was not supplied and no {what} matching " +
                     $"'{argument.DiscoveryPattern}' were found in {directory}. " +
-                    $"Supply it with /{argument.Name}:value."
+                    $"Supply it with {example}."
                 : $"{argument.Name} was not supplied and {matches.Count} {what} match " +
                     $"'{argument.DiscoveryPattern}' in {directory}: " +
                     $"{string.Join(", ", matches.Select(Path.GetFileName))}. " +
-                    $"Supply it with /{argument.Name}:value to choose one.";
+                    $"Supply it with {example} to choose one.";
 
             returnValue.Add(ValidationFailure.ForDiscovery(argument, message));
         }
@@ -1020,12 +1047,14 @@ public abstract class CommandBase : IDisposable
         {
             var arg = Arguments[key];
 
-            if (arg.IsFromConfig && !arg.HasValue)
+            // a default is already sitting in the argument by the time this runs, and stored
+            // configuration beats a default
+            if (arg.IsFromConfig && (!arg.HasValue || arg.HasDefaultValue))
             {
                 if (config.HasValue(arg.Name))
                 {
                     var configValue = config.GetValue(arg.Name);
-                    arg.TrySetValue(configValue);
+                    ArgumentCollection.SetValueOrReject(arg, configValue);
                 }
             }
         }

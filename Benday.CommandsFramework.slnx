@@ -10,6 +10,8 @@
     <File Path="copy-docfx-site-to-docs.sh" />
     <File Path="generate-docfx-docs.ps1" />
     <File Path="generate-docfx-docs.sh" />
+    <File Path="ARGUMENTS.md" />
+    <File Path="CONFIGURATION.md" />
     <File Path="README.md" />
     <File Path="serve-docfx-docs.ps1" />
     <File Path="serve-docfx-docs.sh" />

@@ -74,7 +74,7 @@ test/Benday.CommandsFramework.Tui.Tests/   # new test project
 A **library**, not a `PackAsTool` global tool — the opposite of `cmdui`. The tool references
 it and opts in; there is nothing to install separately.
 
-Target frameworks: `net8.0;net9.0;net10.0`, matching the core framework rather than CmdUi's
+Target frameworks: `net10.0;net11.0;netstandard2.1` (`net8.0;net9.0;net10.0` before v6), matching the core framework rather than CmdUi's
 `net10.0`. A TUI is useful to every tool the framework supports, and Spectre.Console targets
 netstandard2.0, so nothing forces net10.
 
@@ -331,7 +331,7 @@ These were open questions while this was a proposal. All five are settled.
 
 1. **Spectre.Console**, as recommended. `Spectre.Console.Testing.TestConsole` is what the
    rendering tests run against.
-2. **TFMs are `net8.0;net9.0;net10.0`**, matching the core framework rather than CmdUi.
+2. **TFMs are `net8.0;net9.0;net10.0`** (changed to `net10.0;net11.0;netstandard2.1` in v6), matching the core framework rather than CmdUi.
 3. **Package name is `Benday.CommandsFramework.Tui`.**
 4. **`tui` ships in v5.1**, the version already on this branch. Core's release notes carry it
    and the TUI package ships at the same version.

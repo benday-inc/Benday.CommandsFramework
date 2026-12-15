@@ -58,6 +58,12 @@ public class DirectoryArgument : StringArgument, IArgument
         {
             return true;
         }
+        else if (baseIsValid == true && string.IsNullOrWhiteSpace(Value) == true)
+        {
+            // the base class has already decided that having no value is fine, so there is
+            // nothing to look for
+            return true;
+        }
         else if (baseIsValid == true && MustExist == true)
         {
             if (Directory.Exists(AbsolutePath) == true)

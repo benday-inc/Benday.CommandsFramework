@@ -188,7 +188,8 @@ public class StringArgumentAllowedValuesFixture
         var output = OutputProvider.GetOutput();
         Assert.DoesNotContain("** SUCCESS **", output);
         Assert.Contains("** INVALID ARGUMENT **", output);
-        Assert.Contains("environment is not valid or missing", output);
+        Assert.Contains(
+            "environment: 'production' is not valid. Allowed values: dev, staging, prod", output);
     }
 
     [Fact]
@@ -211,7 +212,65 @@ public class StringArgumentAllowedValuesFixture
         var output = OutputProvider.GetOutput();
         Assert.DoesNotContain("** SUCCESS **", output);
         Assert.Contains("** INVALID ARGUMENT **", output);
-        Assert.Contains("mode is not valid or missing", output);
+        Assert.Contains("mode: 'turbo' is not valid. Allowed values: fast, slow", output);
+    }
+
+    [Fact]
+    public async Task Command_AllowedValues_MissingRequiredValue_ListsAllowedValues()
+    {
+        // arrange
+        var commandLineArgs = Utilities.GetStringArray(
+            ApplicationConstants.CommandName_CommandWithAllowedValues);
+
+        var executionInfo = new ArgumentCollectionFactory().Parse(commandLineArgs);
+        var command = new SampleCommandWithAllowedValues(executionInfo, OutputProvider);
+
+        // act
+        await command.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        Assert.Contains(
+            "environment is not valid or missing. Allowed values: dev, staging, prod",
+            OutputProvider.GetOutput());
+    }
+
+    [Fact]
+    public async Task Command_AllowedValues_Help_ListsAllowedValues()
+    {
+        // arrange
+        var commandLineArgs = Utilities.GetStringArray(
+            ApplicationConstants.CommandName_CommandWithAllowedValues,
+            ArgumentFrameworkConstants.ArgumentHelpString);
+
+        var executionInfo = new ArgumentCollectionFactory().Parse(commandLineArgs);
+        var command = new SampleCommandWithAllowedValues(executionInfo, OutputProvider);
+
+        // act
+        await command.ExecuteAsync(TestContext.Current.CancellationToken);
+
+        // assert
+        var lines = OutputProvider.GetOutput().Split(Environment.NewLine);
+        var descriptionColumn = lines
+            .Single(x => x.Contains("Target environment")).IndexOf("Target environment");
+        var allowedLine = lines.Single(x => x.Contains("(allowed: dev, staging, prod)"));
+
+        Assert.Equal(descriptionColumn, allowedLine.IndexOf('('));
+        Assert.Contains(lines, x => x.Contains("(allowed: fast, slow)"));
+    }
+
+    [Fact]
+    public void ForArgument_AllowedValueThatFailsForAnotherReason_DoesNotBlameTheList()
+    {
+        // arrange -- the value is on the list, but the file is not there
+        var arg = new ArgumentCollection().AddFile("template")
+            .WithAllowedValues("no-such-file.json");
+        arg.Value = "no-such-file.json";
+
+        // act
+        var actual = ValidationFailure.ForArgument(arg);
+
+        // assert
+        Assert.Equal("template is not valid or missing", actual.Message);
     }
 
     // ---- allowed values belong to string arguments only ----

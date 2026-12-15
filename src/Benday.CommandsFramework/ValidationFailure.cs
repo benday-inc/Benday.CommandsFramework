@@ -87,9 +87,64 @@ public sealed class ValidationFailure
 
         return new ValidationFailure(
             ValidationFailureKind.InvalidArgument,
-            $"{argument.Name} is not valid or missing",
+            GetInvalidArgumentMessage(argument),
             [argument.Name],
             argument);
+    }
+
+    /// <summary>
+    /// Says what the allowed values are when the argument has a list of them, because
+    /// "not valid" on its own leaves the user guessing at what would be.
+    /// </summary>
+    private static string GetInvalidArgumentMessage(IArgument argument)
+    {
+        if (argument is IRejectedValueArgument { RejectedValue: { } rejectedValue })
+        {
+            return GetRejectedValueMessage(argument, rejectedValue);
+        }
+
+        var genericMessage = $"{argument.Name} is not valid or missing";
+
+        if (argument.AllowedValues.Length == 0)
+        {
+            return genericMessage;
+        }
+
+        var allowedValues = $"Allowed values: {string.Join(", ", argument.AllowedValues)}";
+
+        if (string.IsNullOrWhiteSpace(argument.Value) == true)
+        {
+            return $"{genericMessage}. {allowedValues}";
+        }
+
+        if (argument.AllowedValues.Contains(
+            argument.Value, StringComparer.OrdinalIgnoreCase) == true)
+        {
+            // the value is on the list, so something else is wrong with it -- a file that
+            // has to exist and does not, for example
+            return genericMessage;
+        }
+
+        return $"{argument.Name}: '{argument.Value}' is not valid. {allowedValues}";
+    }
+
+    /// <summary>
+    /// Says what was typed and what would have worked, for a value that could not be
+    /// converted to the argument's type.
+    /// </summary>
+    private static string GetRejectedValueMessage(IArgument argument, string rejectedValue)
+    {
+        var expected = argument.DataType switch
+        {
+            ArgumentDataType.Int32 => "a whole number",
+            ArgumentDataType.Boolean => "true or false",
+            ArgumentDataType.DateTime => "a date",
+            _ => $"a {argument.DataType} value"
+        };
+
+        return string.IsNullOrWhiteSpace(rejectedValue) == true
+            ? $"{argument.Name} needs a value. Expected {expected}."
+            : $"{argument.Name}: '{rejectedValue}' is not valid. Expected {expected}.";
     }
 
     /// <summary>

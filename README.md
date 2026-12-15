@@ -29,7 +29,7 @@ Let us know by submitting an [issue](https://github.com/benday-inc/Benday.Comman
 - Reuse command logic by running one command from inside another
 - Dependency injection support
 - Configuration from JSON files, environment variables, and custom sources
-- Arguments that pull values from configuration via `FromConfig()`
+- Stored per-user configuration, read by arguments marked `FromConfig()`
 - Async command support
 - `--json` schema output for tooling integration
 - `gui` command to launch a web UI via [Benday.CommandsFramework.CmdUi](https://www.nuget.org/packages/Benday.CommandsFramework.CmdUi/)
@@ -44,25 +44,19 @@ Let us know by submitting an [issue](https://github.com/benday-inc/Benday.Comman
   - [3. Run It](#3-run-it)
 - [Argument Types](#argument-types)
   - [Argument Syntax](#argument-syntax)
-  - [Positional Arguments](#positional-arguments)
-  - [Argument Aliases](#argument-aliases)
-  - [Friendly Names](#friendly-names)
-  - [File and Directory Existence](#file-and-directory-existence)
-- [Default Values](#default-values)
+  - [More Argument Options](#more-argument-options)
+- [Argument Reference](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md) (separate document)
 - [Command Aliases](#command-aliases)
   - [Short Names](#short-names)
   - [Aliases That Supply Argument Values](#aliases-that-supply-argument-values)
 - [Reusing Command Logic](#reusing-command-logic)
 - [Configuration](#configuration)
-  - [JSON Files and Environment Variables](#json-files-and-environment-variables)
-  - [Custom Configuration Sources](#custom-configuration-sources)
-  - [Config-Backed Arguments](#config-backed-arguments)
+  - [Stored Configuration](#stored-configuration)
+  - [Application Settings](#application-settings)
+  - [Configuration Reference](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/CONFIGURATION.md) (separate document)
 - [Dependency Injection](#dependency-injection)
 - [Async Commands](#async-commands)
 - [CommandsApp Builder Reference](#commandsapp-builder-reference)
-- [Stored Configuration](#stored-configuration)
-- [Finding a Value Instead of Asking for It](#finding-a-value-instead-of-asking-for-it)
-- [Argument Rules](#argument-rules)
 - [Multi-level Commands](#multi-level-commands)
 - [Output Channels](#output-channels)
 - [Reporting Progress](#reporting-progress)
@@ -194,7 +188,7 @@ public override ArgumentCollection GetArguments()
     args.AddDirectory("output-dir").AsNotRequired().WithDescription("Output directory");
 
     // Restrict to specific values
-    args.AddString("format").AsRequired().WithAllowedValues("json", "xml", "csv");
+    args.AddString("format").WithAllowedValues("json", "xml", "csv").AsRequired();
 
     // Set a default value
     args.AddString("env").AsNotRequired().WithDefaultValue("production");
@@ -269,123 +263,24 @@ accepts, so a tool never tells you to type something its parser will reject. Set
 The syntax a tool accepts travels in the `--json` schema as `ArgumentSyntax`, which is how
 `cmdui` knows how to build a command line for it.
 
-### Positional Arguments
+### More Argument Options
 
-Use `FromPositionalArgument(n)` to read a value from its position on the command line instead of making the user type the argument name. Positions start at 1 and count the bare values that follow the command name:
+The **[Argument Reference](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md)** covers every option in detail. The common ones:
 
-```csharp
-public override ArgumentCollection GetArguments()
-{
-    var args = new ArgumentCollection();
+| To do this | Use |
+|---|---|
+| [Restrict a value to a fixed list](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#allowed-values) | `WithAllowedValues("dev", "prod")`, called right after `AddString()` |
+| [Set a default](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#default-values) | `WithDefaultValue("production")` |
+| [Add a short or second name](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#argument-aliases) | `WithAlias("e")` |
+| [Read a value by position](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#positional-arguments) | `FromPositionalArgument(1)` |
+| [Make a boolean a flag](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#flags-and-empty-values) | `AllowEmptyValue()` |
+| [Require a file or directory to exist](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#file-and-directory-existence) | `MustExist()` |
+| [Find the one matching file](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#finding-a-value-instead-of-asking-for-it) | `DiscoverSingleMatch("*.sln")` |
+| [Read from stored configuration](#stored-configuration) | `FromConfig()` |
+| [Label a field in cmdui](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#descriptions-and-friendly-names) | `WithFriendlyName("API Key")` |
+| [Make rules about combinations](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/ARGUMENTS.md#argument-rules) | `args.ExactlyOneOf("token", "windowsauth")` |
 
-    args.AddString("source").AsRequired()
-        .WithDescription("Source file")
-        .FromPositionalArgument(1);
-
-    args.AddString("destination").AsNotRequired()
-        .WithDescription("Destination file")
-        .FromPositionalArgument(2);
-
-    args.AddBoolean("overwrite").AsNotRequired().AllowEmptyValue()
-        .WithDescription("Overwrite the destination");
-
-    return args;
-}
-```
-
-```bash
-mytool copy input.txt output.txt
-mytool copy input.txt output.txt --overwrite
-```
-
-Named arguments do not consume positions, so they can appear anywhere in the command line without shifting the positional values:
-
-```bash
-mytool copy --overwrite input.txt output.txt   # source=input.txt, destination=output.txt
-```
-
-Unix style paths are handled correctly. A value like `/home/user/data.txt` contains more than one slash and no colon, so it is treated as a positional value rather than as an argument name.
-
-Positional arguments show up in usage output wrapped in braces rather than with a leading slash:
-
-```
-{source:String}         - Source file
-[{destination:String}]  - Destination file
-```
-
-### Argument Aliases
-
-Use `WithAlias()` to give an argument a second name, which is handy for offering a short form:
-
-```csharp
-args.AddString("environment").AsRequired()
-    .WithAlias("env")
-    .WithDescription("Target environment");
-```
-
-```bash
-mytool deploy --environment production
-mytool deploy --env production            # same thing
-```
-
-The real argument name is matched first, so an alias can never shadow another argument's name.
-
-`WithAlias()` and `FromPositionalArgument()` both write to the same underlying alias slot — `FromPositionalArgument(n)` works by setting the alias to `POSITION_n`. Use one or the other on any given argument, not both, since the second call overwrites the first.
-
-### Friendly Names
-
-Use `WithFriendlyName()` to give an argument a human readable label. This does not change the console usage output — it is carried in the `--json` schema and is used as the field label when the command is rendered in [cmdui](https://www.nuget.org/packages/Benday.CommandsFramework.CmdUi/):
-
-```csharp
-args.AddString("api-key").AsRequired()
-    .WithFriendlyName("API Key")
-    .WithDescription("Your API key");
-```
-
-### File and Directory Existence
-
-`MustExist()` and `ExistenceOptional()` apply to `AddFile()` and `AddDirectory()` arguments only. Calling either one on any other argument type throws an `InvalidOperationException`.
-
-Existence is optional by default, so `MustExist()` is the one you normally reach for. When set, validation fails if the file or directory is not there:
-
-```csharp
-args.AddFile("input").AsRequired()
-    .MustExist()
-    .WithDescription("Input file, must already exist");
-
-args.AddDirectory("output-dir").AsNotRequired()
-    .ExistenceOptional()
-    .WithDescription("Output directory, created if missing");
-```
-
-Relative paths are resolved against the current working directory before the existence check. Read the resolved path back with the argument's `AbsolutePath` property, or with the `GetPathToFile()` / `GetPathToDirectory()` helpers:
-
-```csharp
-var inputPath = Arguments.GetPathToFile("input", mustExist: true, fullyQualifiedPath: true);
-var outputPath = Arguments.GetPathToDirectory("output-dir");
-```
-
-## Default Values
-
-`WithDefaultValue()` sets the value an argument falls back to when nothing is supplied. The default is reported in the `--help` output on a line of its own, so users can see what a command will do before they run it:
-
-```csharp
-args.AddString("thing").AsNotRequired()
-    .WithDescription("thing to deploy")
-    .WithDefaultValue("the-usual-thing");
-```
-
-```
-deploy --help
-
-** USAGE **
-deploy
---environment <String> - environment to deploy to
-[--thing <String>]     - thing to deploy
-                        (default: the-usual-thing)
-```
-
-The default is also reported when a command fails validation, and it always shows the configured default rather than whatever was typed on the command line. Defaults are exposed on `IArgument.DefaultValue` and `IArgument.HasDefaultValue`, and are included in the `--json` schema output.
+Arguments are required unless you call `AsNotRequired()`.
 
 ## Command Aliases
 
@@ -526,58 +421,49 @@ Things worth knowing:
 
 ## Configuration
 
-### JSON Files and Environment Variables
+There are two separate kinds of configuration, and the **[Configuration Reference](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/CONFIGURATION.md)** covers
+both in detail.
+
+### Stored Configuration
+
+Use `FromConfig()` for a value the *user* of your tool sets once, such as an API key, instead of
+typing it every time:
+
+```csharp
+args.AddString("api-key")
+    .FromConfig()
+    .AsRequired()
+    .WithDescription("Your API key");
+```
+
+```bash
+mytool set-configuration --name api-key --value abc123
+mytool api-call                          # uses the stored value
+mytool api-call --api-key other          # the command line wins
+```
+
+A stored value beats a default from `WithDefaultValue()`. When a required value is missing, the
+message gives the exact `set-configuration` command to run. `mytool check-configuration` lists
+every value the tool reads and whether it is set.
+
+Values are stored as plain text in the user's home directory. See
+[Where Values Are Stored](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/CONFIGURATION.md#where-values-are-stored).
+
+### Application Settings
+
+Use application settings for values that you supply as the tool's *author*, through
+`appsettings.json`, environment variables or any other .NET configuration source:
 
 ```csharp
 CommandsApp
     .Create<MyCommand>(args)
-    .WithAppSettings()                              // loads appsettings.json + env vars
-    .WithConfigFile("appsettings.local.json", optional: true)  // additional JSON file
-    .WithEnvironmentVariables()                     // add env vars explicitly
+    .WithAppSettings()                                         // appsettings.json + environment variables
+    .WithConfigFile("appsettings.local.json", optional: true)  // another JSON file
     .Run();
 ```
 
-### Custom Configuration Sources
-
-Use `ConfigureConfiguration()` to add any configuration source supported by `IConfigurationBuilder`, such as in-memory collections:
-
-```csharp
-CommandsApp
-    .Create<MyCommand>(args)
-    .WithAppSettings()
-    .ConfigureConfiguration(config =>
-    {
-        config.AddInMemoryCollection(new[]
-        {
-            new KeyValuePair<string, string?>("MySection:MyKey", "MyValue")
-        });
-    })
-    .Run();
-```
-
-### Config-Backed Arguments
-
-Arguments can pull their values from configuration using `FromConfig()`. Command-line values take precedence over config values.
-
-```csharp
-public override ArgumentCollection GetArguments()
-{
-    var args = new ArgumentCollection();
-
-    args.AddString("api-key")
-        .FromConfig()
-        .AsRequired()
-        .WithDescription("Your API key");
-
-    args.AddString("base-url")
-        .FromConfig()
-        .AsNotRequired()
-        .WithDefaultValue("https://api.example.com")
-        .WithDescription("API base URL");
-
-    return args;
-}
-```
+Commands read these by taking `IConfiguration` as a constructor parameter. `FromConfig()` does
+**not** read them. See [Application Settings](https://github.com/benday-inc/Benday.CommandsFramework/blob/main/CONFIGURATION.md#application-settings).
 
 ## Dependency Injection
 
@@ -682,124 +568,6 @@ public class FetchCommand : AsynchronousCommand
 | `UsesConfiguration(bool)` | Enable/disable built-in configuration storage |
 | `Run()` | Build and run the application, returning the exit code |
 | `RunAsync(cancellationToken)` | Build and run the application asynchronously, returning the exit code |
-
-## Stored Configuration
-
-An argument can read its value from the tool's stored configuration, so a user supplies it
-once instead of on every command line:
-
-```csharp
-args.AddString("api-key").AsRequired().FromConfig()
-    .WithDescription("API key");
-```
-
-```bash
-mytool set-configuration --name api-key --value abc123
-```
-
-Command line beats configuration, so a stored value can always be overridden for one run.
-
-If a required value is in neither place, that is a **validation** failure with a message that
-says exactly what to do — rather than an exception thrown part way through the command:
-
-```
-$ mytool api-call
-** INVALID ARGUMENT **
-api-key is required. Supply it with --api-key value, or store it once with:
-set-configuration --name api-key --value value
-```
-
-`check-configuration` reports what the whole tool needs and whether it is set:
-
-```
-$ mytool check-configuration
-api-key - NOT SET (required)
-    used by: api-call, api-upload
-    set it with: set-configuration --name api-key --value value
-base-url - set (required)
-    used by: api-call, api-upload
-```
-
-Add `--missingonly` to see only what is missing.
-
-## Finding a Value Instead of Asking for It
-
-When a value can usually be worked out, let the framework find it and only insist when it
-cannot:
-
-```csharp
-args.AddFile("solution")
-    .DiscoverSingleMatch("*.sln")
-    .AsRequired()
-    .WithDescription("Solution file. Found automatically when there is exactly one here.");
-```
-
-```
-$ mytool build                    # one .sln here, so it is used
-$ mytool build                    # none here
-solution was not supplied and no files matching '*.sln' were found in /work.
-Supply it with --solution value.
-
-$ mytool build                    # three of them
-solution was not supplied and 3 files match '*.sln' in /work: a.sln, b.sln, c.sln.
-Supply it with --solution value to choose one.
-```
-
-Finding nothing and finding several are different situations and say different things, because
-they call for different things from you.
-
-The search runs when the command is validated, never when its arguments are declared — so
-`--json` does not glob the disk once per command every time something asks for the schema. It
-is a last resort: anything supplied on the command line, by an alias, from configuration, or as
-a default wins.
-
-## Argument Rules
-
-Some requirements are about the *combination* of arguments rather than any one of them.
-Declare them and the framework enforces them, prints them in the usage output, and ships them
-in the schema:
-
-```csharp
-public override ArgumentCollection GetArguments()
-{
-    var args = new ArgumentCollection();
-
-    args.AddString("token").AsNotRequired().WithDescription("Personal access token");
-    args.AddBoolean("windowsauth").AsNotRequired().AllowEmptyValue();
-    args.AddString("username").AsNotRequired();
-    args.AddString("password").AsNotRequired();
-
-    args.ExactlyOneOf("token", "windowsauth");
-    args.RequiredTogether("username", "password");
-    args.When("mode", "advanced").Require("level").Forbid("simpleflag");
-
-    return args;
-}
-```
-
-| Rule | Meaning |
-|------|---------|
-| `ExactlyOneOf(...)` | Exactly one has to be supplied |
-| `AtLeastOneOf(...)` | At least one has to be supplied |
-| `MutuallyExclusive(...)` | No two of these together; none is required |
-| `RequiredTogether(...)` | All of them or none of them |
-| `When(arg, value).Require(...)` | Required only when `arg` has that value |
-| `When(arg, value).Forbid(...)` | Not allowed when `arg` has that value |
-
-`When(arg)` with no value means "whenever that argument is supplied at all". Zero and several
-produce different messages, because they are different mistakes:
-
-```
-$ mytool connect
-One of 'token', 'windowsauth' is required.
-
-$ mytool connect --token abc --windowsauth
-Only one of 'token', 'windowsauth' can be supplied, but 'token', 'windowsauth' were.
-```
-
-Rules are declarative rather than a callback in `OnExecute()` so that the `--json` schema
-carries them — which is what lets a form apply them as it is being filled in rather than only
-when it is submitted.
 
 ## Multi-level Commands
 
@@ -1066,7 +834,7 @@ Running in process is what makes this different from `cmdui`: the form holds the
 and a file argument's `MustExist` is checked against the machine the tool actually runs on —
 which is not something a file picker in a browser can do.
 
-The package targets `net8.0`, `net9.0` and `net10.0`, the same as the framework itself.
+The package targets `net10.0`, `net11.0` and `netstandard2.1`, the same as the framework itself.
 
 ## Data Formatting Utilities
 
