@@ -223,19 +223,35 @@ public class ArgumentCollection : IEnumerable<IArgument>
                 {
                     var targetArg = _Arguments[key];
 
-                    targetArg.TrySetValue(fromArguments[key]);
+                    SetValueOrReject(targetArg, fromArguments[key]);
                 }
                 else if (aliasedArgs.ContainsKey(key) == true)
                 {
                     var targetArg = aliasedArgs[key];
 
-                    targetArg.TrySetValue(fromArguments[key]);
+                    SetValueOrReject(targetArg, fromArguments[key]);
                 }
                 else if (!_FrameworkReservedArgNames.Contains(key))
                 {
                     UnrecognizedKeys.Add(key);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Sets a value that a person supplied, so that one the argument cannot convert is
+    /// reported by validation instead of being dropped.
+    /// </summary>
+    internal static void SetValueOrReject(IArgument argument, string value)
+    {
+        if (argument is IRejectedValueArgument rejecting)
+        {
+            rejecting.SetValueOrReject(value);
+        }
+        else
+        {
+            argument.TrySetValue(value);
         }
     }
 

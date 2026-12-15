@@ -16,8 +16,7 @@ public class CommandExecutionService
 
     public async Task<CommandExecutionResult> ExecuteCommandAsync(
         string toolName,
-        string commandName,
-        List<ToolArgumentInfo> arguments,
+        ToolCommandInfo command,
         Dictionary<string, string> values)
     {
         // which syntax to build depends on the tool, not on cmdui: a tool built against an
@@ -25,8 +24,7 @@ public class CommandExecutionService
         // schema service has it cached from the probe that produced these arguments.
         var schema = await _schemaService.GetSchemaDocumentAsync(toolName);
 
-        var argList = BuildArgumentList(
-            commandName, arguments, values, schema.AcceptsPosixSyntax);
+        var argList = BuildArgumentList(command, values, schema.AcceptsPosixSyntax);
         var commandLine = $"{toolName} {string.Join(" ", argList)}";
 
         var psi = new ProcessStartInfo
@@ -76,61 +74,87 @@ public class CommandExecutionService
     private static string FormatNameValue(string name, string value, bool posix) =>
         posix == true ? $"--{name}={value}" : $"/{name}:{value}";
 
-    private static List<string> BuildArgumentList(
-        string commandName,
-        List<ToolArgumentInfo> arguments,
-        Dictionary<string, string> values,
+    /// <summary>
+    /// Builds the command line for the values entered in a form.
+    /// </summary>
+    /// <remarks>
+    /// Only what was entered is sent. A default is left for the tool to apply, because the
+    /// command line beats saved configuration: sending a default nobody typed would override
+    /// a saved value, and cmdui has no way of knowing that there is one.
+    /// </remarks>
+    /// <param name="command">The command to run</param>
+    /// <param name="values">What was entered, by argument name. Blank means not entered.</param>
+    /// <param name="posix">Whether the tool accepts the POSIX argument syntax</param>
+    public static List<string> BuildArgumentList(
+        ToolCommandInfo command,
+        IReadOnlyDictionary<string, string> values,
         bool posix)
     {
-        var result = new List<string> { commandName };
-
-        // Positional arguments first, sorted by alias (POSITION_1, POSITION_2, etc.)
-        var positionalArgs = arguments
-            .Where(a => a.IsPositionalSource)
-            .OrderBy(a => a.Alias)
+        // a command in a group is typed as more than one word, and the tool reads words
+        var result = command.PathAsString
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .ToList();
 
-        foreach (var arg in positionalArgs)
+        var sentByPosition = new HashSet<string>();
+
+        // Positional arguments first, sorted by alias (POSITION_1, POSITION_2, etc.).
+        // Positions count the values actually supplied, so once one is blank everything after
+        // it has to be sent by name or the tool reads it into the wrong argument.
+        foreach (var arg in command.Arguments
+            .Where(a => a.IsPositionalSource)
+            .OrderBy(a => a.Alias.Length)
+            .ThenBy(a => a.Alias, StringComparer.OrdinalIgnoreCase))
         {
-            if (values.TryGetValue(arg.Name, out var val) && !string.IsNullOrEmpty(val))
+            var value = GetEnteredValue(arg, values);
+
+            if (value.Length == 0)
             {
-                result.Add(val);
+                break;
             }
+
+            result.Add(value);
+            sentByPosition.Add(arg.Name);
         }
 
-        // Named arguments
-        foreach (var arg in arguments.Where(a => !a.IsPositionalSource))
+        foreach (var arg in command.Arguments.Where(a => !sentByPosition.Contains(a.Name)))
         {
-            if (!values.TryGetValue(arg.Name, out var val))
+            var value = GetEnteredValue(arg, values);
+
+            if (value.Length == 0)
             {
                 continue;
             }
 
-            if (arg.DataType == "Boolean")
+            if (arg.IsBoolean == true && arg.AllowEmptyValue == true && value == "true")
             {
-                if (val == "true")
-                {
-                    if (arg.AllowEmptyValue)
-                    {
-                        // Flag-style: presence means true
-                        result.Add(FormatName(arg.Name, posix));
-                    }
-                    else
-                    {
-                        result.Add(FormatNameValue(arg.Name, "true", posix));
-                    }
-                }
-                else if (!arg.AllowEmptyValue && val == "false")
-                {
-                    result.Add(FormatNameValue(arg.Name, "false", posix));
-                }
+                // Flag-style: presence means true
+                result.Add(FormatName(arg.Name, posix));
             }
-            else if (!string.IsNullOrEmpty(val))
+            else
             {
-                result.Add(FormatNameValue(arg.Name, val, posix));
+                result.Add(FormatNameValue(arg.Name, value, posix));
             }
         }
 
         return result;
+    }
+
+    private static string GetEnteredValue(
+        ToolArgumentInfo arg, IReadOnlyDictionary<string, string> values)
+    {
+        return values.TryGetValue(arg.Name, out var value) == true && value is not null
+            ? value
+            : string.Empty;
+    }
+
+    /// <summary>
+    /// The argument values a command alias supplies, as they would be typed.
+    /// </summary>
+    public static string FormatAliasArguments(ToolCommandAliasInfo alias, bool posix)
+    {
+        return string.Join(" ", alias.Arguments.Select(
+            x => string.IsNullOrEmpty(x.Value) == true
+                ? FormatName(x.Key, posix)
+                : FormatNameValue(x.Key, x.Value, posix)));
     }
 }

@@ -4,9 +4,9 @@
 A .NET CLI framework for building command-line tools. Provides structured command definitions, argument parsing/validation, and output formatting. Distributed as a NuGet package (`Benday.CommandsFramework`).
 
 ## Solution Structure
-- `src/Benday.CommandsFramework/` - Core framework library (NuGet package, targets net8.0;net9.0;net10.0)
+- `src/Benday.CommandsFramework/` - Core framework library (NuGet package, targets net10.0;net11.0;netstandard2.1)
 - `src/Benday.CommandsFramework.CmdUi/` - Blazor Server web UI shell for any framework-based tool (dotnet global tool `cmdui`, targets net10.0)
-- `src/Benday.CommandsFramework.Tui/` - In-process terminal UI for any framework-based tool (NuGet library, targets net8.0;net9.0;net10.0). See `DESIGN-TUI.md`.
+- `src/Benday.CommandsFramework.Tui/` - In-process terminal UI for any framework-based tool (NuGet library, targets net10.0;net11.0;netstandard2.1). See `DESIGN-TUI.md`.
 - `test/Benday.CommandsFramework.Tests/` - Unit tests (xunit.v3, via Microsoft.Testing.Platform)
 - `test/Benday.CommandsFramework.Tui.Tests/` - Unit tests for the TUI package (xunit.v3 + `Spectre.Console.Testing`)
 - `test/Benday.CommandsFramework.Samples/` - Sample commands demonstrating framework features
@@ -333,6 +333,12 @@ argument the command defines. (The proof that the old shape was too narrow was `
 fake `IArgument` invented to stand for one that wasn't; it's deleted.) `ValidationFailure.Kind` is
 `InvalidArgument` / `UnknownArgument` / `RuleViolated`.
 
+A supplied value that will not convert (`--count abc`) fails validation even on an optional
+argument. `TrySetValue()` still just returns false and leaves the value alone, which is what a form
+relies on; command line and config binding go through `ArgumentCollection.SetValueOrReject()`, which
+records the text on the internal `IRejectedValueArgument`. Setting a usable value clears it. It is
+not on `IArgument` because everything there ships in the `--json` schema.
+
 `StrictArgumentValidation` (off by default) makes unrecognized command-line arguments fail
 validation via `ArgumentCollection.UnrecognizedKeys`.
 
@@ -373,7 +379,14 @@ path (before values are set) and `OnValidationFailure` (after values are set) �
 defaults must be recorded separately rather than read off `Value`.
 
 Arguments with a configured default get a `(default: value)` line of their own, indented to align
-with the description column. Whitespace-only defaults are suppressed.
+with the description column. Whitespace-only defaults are suppressed. Arguments with
+`AllowedValues` get an `(allowed: a, b, c)` line the same way, above the default, and
+`ValidationFailure.ForArgument()` names the list when the value is missing or not on it.
+
+`ARGUMENTS.md` is the user-facing reference for argument options; the README only summarizes and
+links to it (by full GitHub URL, because the README ships in the NuGet package). Document argument
+changes there. `CONFIGURATION.md` is the same thing for stored configuration and application
+settings.
 
 ### Output
 Three channels, following the convention every other CLI uses:
@@ -546,6 +559,12 @@ syntax the tool declared. `GetDisplayText()` uses the spaced form a person types
 being one element of an argument array. Positional values are written without their names, in
 position order — the position lives only in the `POSITION_n` alias.
 
+**A field is on the command line exactly when leaving it out would change the run**
+(`TuiField.HasToBeTyped`), compared against the value captured when the form opened, *not* against
+the argument's default: stored configuration beats a default, so going back to the default may have
+to be typed. It also keeps untouched stored secrets out of the preview. A positional value after one
+that was left out is written by name, because positions count the values actually typed.
+
 **`CommandBase.ValidateArguments()`** is the public wrapper around the protected `Validate()`,
 added for exactly this: a form has to ask what is wrong before anything runs. It is safe to
 call on every keystroke — the first call applies config and command-line values, and
@@ -595,6 +614,11 @@ what `Console.ReadLine()` returns at end of input.
   for local testing without installing a global tool:
   `dotnet run --project src/Benday.CommandsFramework.CmdUi -- /abs/path/to/Tool`
 
+**cmdui sends only what was entered.** Fields start blank and show defaults as hints. The command
+line beats saved configuration and cmdui cannot see what is saved, so sending a default would
+silently override it. `ToolArgumentInfo.HasToBeEntered` decides what a form insists on, and commands
+are identified by `PathAsString`, never `Name`, which is only the last word of a grouped command.
+
 **Keeping cmdui in sync with the schema.** `Models/ToolCommandInfo.cs` and `Models/ToolArgumentInfo.cs`
 are hand-maintained mirrors of `CommandInfo` / `IArgument`. Deserialization ignores unknown JSON
 properties, so adding a property to the framework schema does **not** break cmdui — it silently goes
@@ -638,6 +662,9 @@ The test binary can also be run directly:
 ```
 
 ## Packaging
+- The core and TUI packages target net10.0, net11.0 and netstandard2.1 (which is what .NET 8 and 9
+  tools get). `Polyfills.cs` supplies what netstandard2.1 lacks and is linked into the TUI project;
+  tests run on net10.0 and net11.0, so an API missing from netstandard2.1 shows up as a build error
 - Framework: `dotnet pack src/Benday.CommandsFramework/` (also `GeneratePackageOnBuild`)
 - CmdUI: builds NuGet package on build automatically (`GeneratePackageOnBuild`)
 - Both use `<TheVersion>` property for version synchronization

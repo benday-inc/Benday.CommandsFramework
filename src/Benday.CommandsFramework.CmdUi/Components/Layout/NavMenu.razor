@@ -32,10 +32,10 @@
         {
             <div class="nav-category">
                 <h4>@group.Key</h4>
-                @foreach (var cmd in group.OrderBy(c => c.Name))
+                @foreach (var cmd in group.OrderBy(c => c.PathAsString))
                 {
-                    <a href="@($"command/{cmd.Name}")" class="nav-link">
-                        @cmd.Name
+                    <a href="@($"command/{Uri.EscapeDataString(cmd.PathAsString)}")" class="nav-link">
+                        @cmd.PathAsString
                     </a>
                 }
             </div>
@@ -104,7 +104,7 @@
         if (string.IsNullOrWhiteSpace(_filterText)) return _commands;
 
         return _commands
-            .Where(c => c.Name.Contains(_filterText, StringComparison.OrdinalIgnoreCase)
+            .Where(c => c.PathAsString.Contains(_filterText, StringComparison.OrdinalIgnoreCase)
                       || c.Description.Contains(_filterText, StringComparison.OrdinalIgnoreCase))
             .ToList();
     }

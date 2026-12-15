@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Reflection.PortableExecutable;
 using System.Xml.Linq;
 
 namespace Benday.CommandsFramework;
@@ -9,7 +8,7 @@ namespace Benday.CommandsFramework;
 /// Base class for arguments
 /// </summary>
 /// <typeparam name="T">The data type for the argument</typeparam>
-public abstract class Argument<T> : IArgument
+public abstract class Argument<T> : IArgument, IRejectedValueArgument
 {
     public Argument(string name)
     {
@@ -97,6 +96,22 @@ public abstract class Argument<T> : IArgument
     private T _Value;
 
     /// <summary>
+    /// Text that was supplied for this argument but could not be converted. Setting a usable
+    /// value clears it.
+    /// </summary>
+    private string? _RejectedValue;
+
+    string? IRejectedValueArgument.RejectedValue => _RejectedValue;
+
+    void IRejectedValueArgument.SetValueOrReject(string input)
+    {
+        if (TrySetValue(input) == false)
+        {
+            _RejectedValue = input ?? string.Empty;
+        }
+    }
+
+    /// <summary>
     /// The value of this argument
     /// </summary>
     public T Value
@@ -109,6 +124,7 @@ public abstract class Argument<T> : IArgument
         {
             _Value = value;
             HasValue = true;
+            _RejectedValue = null;
         }
     }
 
@@ -249,7 +265,13 @@ public abstract class Argument<T> : IArgument
     /// <returns>True if the argument is valid</returns>
     public virtual bool Validate()
     {
-        if (IsRequired == false)
+        if (_RejectedValue is not null)
+        {
+            // something was supplied and it was not usable, which is a mistake to report
+            // whether or not the argument is required
+            return false;
+        }
+        else if (IsRequired == false)
         {
             return true;
         }

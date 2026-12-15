@@ -23,6 +23,76 @@ public sealed class TuiField
         Argument = argument;
         Widget = GetWidget(argument);
         Position = GetPosition(argument);
+
+        _ValueWhenLeftOut = argument.HasDefaultValue == true ? argument.DefaultValue : null;
+    }
+
+    /// <summary>
+    /// The value a run would use if this argument were not typed at all. Null when it would
+    /// have no value.
+    /// </summary>
+    private string? _ValueWhenLeftOut;
+
+    /// <summary>
+    /// True when leaving this argument out would make the run fail, because what it would
+    /// read instead -- a stored configuration value, usually -- is not valid.
+    /// </summary>
+    private bool _IsInvalidWhenLeftOut;
+
+    /// <summary>
+    /// True once somebody has put a value in this field.
+    /// </summary>
+    private bool _HasBeenEdited;
+
+    /// <summary>
+    /// Records the argument's current value as the one a run would use anyway. The form calls
+    /// this after configuration and defaults have been applied and before anything is typed.
+    /// </summary>
+    /// <param name="isInvalid">Whether the argument failed validation as it stands</param>
+    internal void CaptureValueWhenLeftOut(bool isInvalid)
+    {
+        _ValueWhenLeftOut = Argument.HasValue == true ? Argument.Value : null;
+        _IsInvalidWhenLeftOut = isInvalid;
+        _HasBeenEdited = false;
+    }
+
+    /// <summary>
+    /// Whether this field's value has to be on the command line for the run to use it.
+    /// </summary>
+    /// <remarks>
+    /// The test is whether leaving it out would change the run. Comparing against the
+    /// argument's default is not enough: stored configuration beats a default, so setting a
+    /// field back to its default has to be typed when something else is stored, and a flag
+    /// that is on by default has to be typed to turn it off. It also keeps a stored value
+    /// nobody touched, which may well be a secret, out of the preview and the clipboard.
+    /// </remarks>
+    public bool HasToBeTyped
+    {
+        get
+        {
+            if (HasValue == false)
+            {
+                return false;
+            }
+
+            if (_HasBeenEdited == true && _IsInvalidWhenLeftOut == true)
+            {
+                return true;
+            }
+
+            if (Widget == TuiFieldWidget.Toggle)
+            {
+                return IsFlagSet != IsTrue(_ValueWhenLeftOut);
+            }
+
+            return string.Equals(
+                Value, _ValueWhenLeftOut ?? string.Empty, StringComparison.Ordinal) == false;
+        }
+    }
+
+    private static bool IsTrue(string? value)
+    {
+        return bool.TryParse(value, out var flag) == true && flag == true;
     }
 
     /// <summary>
@@ -143,9 +213,7 @@ public sealed class TuiField
     /// True when this field is a boolean that is currently on.
     /// </summary>
     public bool IsFlagSet =>
-        Widget == TuiFieldWidget.Toggle &&
-        bool.TryParse(Argument.Value, out var flag) == true &&
-        flag == true;
+        Widget == TuiFieldWidget.Toggle && IsTrue(Argument.Value);
 
     /// <summary>
     /// Tries to put a value into the argument.
@@ -159,7 +227,14 @@ public sealed class TuiField
     /// <returns>Whether the argument took it</returns>
     public bool TrySetValue(string value)
     {
-        return Argument.TrySetValue(value ?? string.Empty);
+        if (Argument.TrySetValue(value ?? string.Empty) == false)
+        {
+            return false;
+        }
+
+        _HasBeenEdited = true;
+
+        return true;
     }
 
     /// <summary>

@@ -120,7 +120,13 @@ public sealed class TuiCommandForm : IDisposable
 
         // priming applies configuration values and any recorded defaults before the user
         // touches anything, so a value typed into the form is never overwritten afterwards
-        form.Validate();
+        var failures = form.Validate();
+
+        foreach (var field in form._Fields)
+        {
+            field.CaptureValueWhenLeftOut(
+                failures.Any(x => ReferenceEquals(x.Argument, field.Argument)));
+        }
 
         if (presetArguments is not null)
         {

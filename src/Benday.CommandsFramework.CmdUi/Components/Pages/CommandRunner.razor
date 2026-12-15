@@ -4,7 +4,7 @@
 @inject CommandExecutionService ExecutionService
 
 <h1>
-    @_command?.Name
+    @_command?.PathAsString
     @if (_command?.Aliases is { Length: > 0 })
     {
         @foreach (var alias in _command.Aliases)
@@ -30,7 +30,7 @@
                         {
                             <text> — @alias.Description</text>
                         }
-                        <span class="command-alias-args"> (@FormatAliasArguments(alias))</span>
+                        <span class="command-alias-args"> (@CommandExecutionService.FormatAliasArguments(alias, _usesPosixSyntax))</span>
                     </li>
                 }
             </ul>
@@ -89,6 +89,7 @@ else if (_error != null)
     private CommandExecutionResult? _result;
     private bool _isExecuting;
     private bool _isLoading;
+    private bool _usesPosixSyntax;
     private string? _error;
 
     private List<ToolCommandInfo>? _allCommands;
@@ -104,9 +105,11 @@ else if (_error != null)
         _isLoading = true;
         try
         {
-            _allCommands ??= await SchemaService.GetCommandSchemaAsync(AppState.ToolName);
+            var schema = await SchemaService.GetSchemaDocumentAsync(AppState.ToolName);
+            _allCommands = schema.Commands;
+            _usesPosixSyntax = schema.AcceptsPosixSyntax;
             _command = _allCommands.FirstOrDefault(
-                c => c.Name.Equals(CommandName, StringComparison.OrdinalIgnoreCase));
+                c => c.PathAsString.Equals(CommandName, StringComparison.OrdinalIgnoreCase));
 
             if (_command == null)
             {
@@ -114,11 +117,12 @@ else if (_error != null)
             }
             else
             {
-                // Initialize values with defaults
+                // Everything starts blank, and blank means the tool decides: from its saved
+                // configuration, then its default. The field shows the default as a hint.
                 _values = new Dictionary<string, string>();
                 foreach (var arg in _command.Arguments)
                 {
-                    _values[arg.Name] = arg.Value ?? string.Empty;
+                    _values[arg.Name] = string.Empty;
                 }
             }
         }
@@ -131,10 +135,6 @@ else if (_error != null)
             _isLoading = false;
         }
     }
-
-    private static string FormatAliasArguments(ToolCommandAliasInfo alias) =>
-        string.Join(" ", alias.Arguments.Select(
-            x => string.IsNullOrEmpty(x.Value) ? $"/{x.Key}" : $"/{x.Key}:{x.Value}"));
 
     private string GetValue(string name) =>
         _values.TryGetValue(name, out var val) ? val : string.Empty;
@@ -150,7 +150,7 @@ else if (_error != null)
         _validationErrors.Clear();
         foreach (var arg in _command.Arguments)
         {
-            if (arg.IsRequired && !arg.AllowEmptyValue)
+            if (arg.HasToBeEntered)
             {
                 var val = GetValue(arg.Name);
                 if (string.IsNullOrWhiteSpace(val))
@@ -170,8 +170,7 @@ else if (_error != null)
         {
             _result = await ExecutionService.ExecuteCommandAsync(
                 AppState.ToolName,
-                _command.Name,
-                _command.Arguments,
+                _command,
                 _values);
         }
         catch (Exception ex)
@@ -180,7 +179,7 @@ else if (_error != null)
             {
                 StandardError = ex.Message,
                 ExitCode = -1,
-                CommandLine = $"{AppState.ToolName} {_command.Name} ...",
+                CommandLine = $"{AppState.ToolName} {_command.PathAsString} ...",
                 ExecutedAt = DateTime.Now
             };
         }

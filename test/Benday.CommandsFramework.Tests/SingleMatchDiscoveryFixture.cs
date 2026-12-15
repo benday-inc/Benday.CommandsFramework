@@ -125,6 +125,7 @@ public class SingleMatchDiscoveryFixture : IDisposable
         Assert.Contains(
             result.ValidationFailures, x => x.Kind == ValidationFailureKind.DiscoveryFailed);
         Assert.Contains("no files matching '*.json' were found", output);
+        Assert.Contains("Supply it with --inputfile value.", output);
     }
 
     [Fact]

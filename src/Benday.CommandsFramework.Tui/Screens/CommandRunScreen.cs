@@ -161,7 +161,7 @@ internal sealed class CommandRunScreen
 
         if (text.Length > width)
         {
-            return width <= 1 ? text[..width] : string.Concat(text.AsSpan(0, width - 1), "…");
+            return width <= 1 ? text[..width] : string.Concat(text.Substring(0, width - 1), "…");
         }
 
         return text.PadRight(width);

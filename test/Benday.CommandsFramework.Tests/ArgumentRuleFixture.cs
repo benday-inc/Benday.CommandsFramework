@@ -122,7 +122,7 @@ public class ArgumentRuleFixture
         var output = await Run("/token:abc", "/mode:nonsense");
 
         // assert
-        Assert.Contains("mode is not valid or missing", output);
+        Assert.Contains("mode: 'nonsense' is not valid", output);
         Assert.DoesNotContain("so 'level' is required", output);
     }
 
