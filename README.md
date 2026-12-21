@@ -2,10 +2,18 @@
 
 A .NET framework for building command-line interface (CLI) utilities. Define named commands with typed, validated arguments using a fluent API, and wire up dependency injection and configuration with minimal boilerplate.
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+| Package | Version | Downloads |
+|---------|---------|-----------|
+| [Benday.CommandsFramework](https://www.nuget.org/packages/Benday.CommandsFramework/) | [![NuGet](https://img.shields.io/nuget/v/Benday.CommandsFramework.svg)](https://www.nuget.org/packages/Benday.CommandsFramework/) | [![NuGet Downloads](https://img.shields.io/nuget/dt/Benday.CommandsFramework.svg)](https://www.nuget.org/packages/Benday.CommandsFramework/) |
+| [Benday.CommandsFramework.Tui](https://www.nuget.org/packages/Benday.CommandsFramework.Tui/) | [![NuGet](https://img.shields.io/nuget/v/Benday.CommandsFramework.Tui.svg)](https://www.nuget.org/packages/Benday.CommandsFramework.Tui/) | [![NuGet Downloads](https://img.shields.io/nuget/dt/Benday.CommandsFramework.Tui.svg)](https://www.nuget.org/packages/Benday.CommandsFramework.Tui/) |
+| [Benday.CommandsFramework.CmdUi](https://www.nuget.org/packages/Benday.CommandsFramework.CmdUi/) | [![NuGet](https://img.shields.io/nuget/v/Benday.CommandsFramework.CmdUi.svg)](https://www.nuget.org/packages/Benday.CommandsFramework.CmdUi/) | [![NuGet Downloads](https://img.shields.io/nuget/dt/Benday.CommandsFramework.CmdUi.svg)](https://www.nuget.org/packages/Benday.CommandsFramework.CmdUi/) |
+
 ## About
 
 Written by Benjamin Day<br>
-Pluralsight Author | Microsoft MVP | Scrum.org Professional Scrum Trainer<br>
+Pluralsight Author | Microsoft MVP<br>
 https://www.benday.com  
 https://www.honestcheetah.com  
 info@benday.com
