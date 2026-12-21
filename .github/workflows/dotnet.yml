@@ -92,7 +92,7 @@ jobs:
     environment: nuget-deploy
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
-      contents: read
+      contents: write  # the release step creates a tag and a release
       id-token: write  # required for NuGet trusted publishing (OIDC)
 
     steps:
@@ -115,3 +115,75 @@ jobs:
 
       - name: Push to NuGet
         run: dotnet nuget push *.nupkg --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Create GitHub releases
+        # Benday.CommandsFramework and Benday.CommandsFramework.Tui share a
+        # version and are released together as v<version>.
+        # Benday.CommandsFramework.CmdUi has its own version and is released
+        # as cmdui-v<version>.
+        # A push that does not change a version republishes nothing
+        # (--skip-duplicate above), and likewise creates no release here: the
+        # release for that version already exists.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The versions come from the packages that were just pushed, so a
+          # release can never name a version other than the one on NuGet.
+          version_of() {
+            local v
+            v=$(echo "$1" | sed -E 's/^.*\.([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\.nupkg$/\1/')
+            if [ -z "$v" ] || [ "$v" = "$1" ]; then
+              echo "Error: could not read a version from '$1'" >&2
+              exit 1
+            fi
+            echo "$v"
+          }
+
+          # create_release <tag prefix> <version> <mark latest: true|false> <package>...
+          create_release() {
+            local prefix="$1" version="$2" latest="$3"
+            shift 3
+            local tag="$prefix$version"
+
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "Release $tag already exists; nothing to do."
+              return 0
+            fi
+
+            local args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --generate-notes)
+
+            # Generate the notes from the previous release with the same prefix.
+            local previous
+            previous=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
+              --jq "[.[].tagName | select(test(\"^${prefix}[0-9]\"))][0] // empty")
+            if [ -n "$previous" ]; then
+              args+=(--notes-start-tag "$previous")
+            fi
+
+            # A version with a suffix (1.2.3-alpha) is a prerelease.
+            case "$version" in
+              *-*) args+=(--prerelease) ;;
+            esac
+
+            if [ "$latest" != "true" ]; then
+              args+=(--latest=false)
+            fi
+
+            gh release create "$tag" "$@" "${args[@]}"
+          }
+
+          cmdui=$(ls Benday.CommandsFramework.CmdUi.[0-9]*.nupkg)
+          tui=$(ls Benday.CommandsFramework.Tui.[0-9]*.nupkg)
+          core=$(ls Benday.CommandsFramework.[0-9]*.nupkg)
+
+          core_version=$(version_of "$core")
+          tui_version=$(version_of "$tui")
+          cmdui_version=$(version_of "$cmdui")
+
+          if [ "$core_version" != "$tui_version" ]; then
+            echo "Error: Benday.CommandsFramework is $core_version but Benday.CommandsFramework.Tui is $tui_version"
+            exit 1
+          fi
+
+          create_release "v" "$core_version" true "$core" "$tui"
+          create_release "cmdui-v" "$cmdui_version" false "$cmdui"
