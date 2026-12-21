@@ -25,6 +25,7 @@
     <PackageIcon>bdc_mark_128_128.png</PackageIcon>
     <PackageTags>dotnet;cli;tool;blazor;ui;web;commands;commandsframework</PackageTags>
     <PackageReleaseNotes>
+v2.2.1 - Updated the package readme. No functional or API changes;
 v2.2.0 - Only the values entered in a form are sent to the tool. Forms used to be filled in with each argument's default and send it, which overrode the tool's saved configuration, and sent 0 for a blank number and 1/1/0001 for a blank date; Required arguments that the tool can fill in from saved configuration or by searching can be left blank; Flags that are on by default show as on and can be turned off; A positional value entered after one that was left blank reaches the right argument; Commands that belong to a group now run and have their own page; Command alias hints use the argument syntax the tool accepts.
 v2.1.0 - Reads the v5.1 schema (version 3), which says which argument syntax the tool accepts, and builds command lines in that syntax -- the POSIX '--name=value' form for a tool that takes it, and the original '/name:value' form for a tool that predates it. A schema that does not carry the property came from a tool that only accepts the slash form, so that is what is assumed.
 v2.0.0 - Reads both the v4 schema (a bare array) and the v5 schema (an object with SchemaVersion), telling them apart from the root JSON token, so one copy of cmdui works with whatever mix of tools is installed. Says so and points at 'dotnet tool update' when a tool reports a schema version it does not understand, rather than guessing. Commands now carry their group.
@@ -33,7 +34,7 @@ v1.1.0 - Added support for the Benday.CommandsFramework v4.18 schema. Arguments 
 v1.0.0 - Initial release. Auto-generates web UI for CommandsFramework CLI tools with tool discovery, form-based command execution, and working directory selection.
     </PackageReleaseNotes>
 
-    <TheVersion>2.2.0</TheVersion>
+    <TheVersion>2.2.1</TheVersion>
     <AssemblyVersion>$(TheVersion).0</AssemblyVersion>
     <Version>$(TheVersion)</Version>
   </PropertyGroup>
