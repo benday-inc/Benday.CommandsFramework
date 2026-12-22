@@ -480,4 +480,52 @@ public sealed class CommandRegistry
 
         return null;
     }
+
+    /// <summary>
+    /// The most names GetSuggestions() offers unless told otherwise. More than a few stops
+    /// being a suggestion and becomes the command list.
+    /// </summary>
+    public const int DefaultSuggestionCount = 3;
+
+    /// <summary>
+    /// Works out which commands someone probably meant by a command line that matches none.
+    /// </summary>
+    /// <remarks>
+    /// Recognises the name of a group typed on its own, a name with a slip of the fingers in
+    /// it, and the right words typed incompletely or in the wrong order. Reads the registry
+    /// and instantiates nothing.
+    /// </remarks>
+    /// <param name="tokens">Command line tokens, starting where the command name should be</param>
+    /// <param name="maximum">The most to return</param>
+    /// <returns>Names that can be typed as they are, best first; empty when nothing is close</returns>
+    public IReadOnlyList<string> GetSuggestions(
+        IReadOnlyList<string> tokens, int maximum = DefaultSuggestionCount)
+    {
+        return CommandNameSuggester.GetSuggestions(Registrations, tokens, maximum);
+    }
+
+    /// <summary>
+    /// What to say about a command line that matches no command: that the name is not valid
+    /// and, when something is close, what was probably meant.
+    /// </summary>
+    /// <param name="tokens">Command line tokens, starting where the command name should be</param>
+    public string GetInvalidCommandNameMessage(IReadOnlyList<string> tokens)
+    {
+        var typed = tokens is null || tokens.Count == 0 ? string.Empty : tokens[0];
+
+        var message = $"Invalid command name '{typed}'.";
+
+        var suggestions = GetSuggestions(tokens ?? []);
+
+        if (suggestions.Count == 0)
+        {
+            return message;
+        }
+
+        var names = string.Join(", ", suggestions.Select(x => $"'{x}'"));
+
+        return suggestions.Count == 1
+            ? $"{message} Did you mean {names}?"
+            : $"{message} Did you mean one of these? {names}";
+    }
 }

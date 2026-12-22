@@ -244,6 +244,19 @@ changes whether the built-ins are registered.
 - `BuildFromTypes()` builds from an explicit type list; useful for tests that need a registry
   without whatever else is in the assembly.
 
+**An unknown command name gets a "Did you mean" from `CommandRegistry.GetSuggestions()`**
+(`CommandNameSuggester`), and `GetInvalidCommandNameMessage()` is the one place that sentence is
+built — `DefaultProgram` throws it as a `KnownException`, so it lands on the error channel. It
+reads the registry and instantiates nothing. Three kinds of match, best first: a **group typed on
+its own** suggests the group's commands; a **typo** by edit distance (transpositions count as one),
+allowed in proportion to length — none at two letters, one up to five, two up to ten, then three;
+and **every typed word contained whole** in the name, each at least three letters. Scattered
+letters deliberately do not match: against a command list they match nearly everything, and a
+suggestion that is usually wrong is worse than none. A plain alias suggests the real name; a
+`[CommandAlias]` that supplies values suggests itself. Nothing says where a name stops and the
+values begin, so every prefix of the tokens up to the first option is tried. Every suggestion is
+asserted to `Resolve()`. Nothing is ever run on a guess.
+
 **Two commands claiming the same name, or the same alias, throws `KnownException` when the registry
 is built.** Everything else that makes a command unreachable — an alias shadowed by a real name, a
 reserved-keyword collision, an empty alias, `[Command]` on a class that isn't a runnable

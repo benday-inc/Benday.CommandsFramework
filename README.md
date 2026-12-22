@@ -594,6 +594,22 @@ mytool widget list --filter blue
 Resolution is greedy longest-first, so a two-word name wins over a one-word name that happens
 to match the first word. A group on its own is not a command.
 
+A command name that matches nothing is reported with what was probably meant:
+
+```
+$ mytool greting --name Ann
+Invalid command name 'greting'. Did you mean 'greeting'?
+
+$ mytool widget
+Invalid command name 'widget'. Did you mean one of these? 'widget list', 'widget show'
+```
+
+It recognises a group typed on its own, a name with a typo in it, and the right words typed
+incompletely or in the wrong order (`list widget`, or `workitem` for `getworkitem`). Nothing is
+run on a guess — it is still an error, on stderr, with a failing exit code — and when nothing is
+close it says nothing extra. `CommandRegistry.GetSuggestions()` is the same lookup for a program
+that reports its own errors.
+
 `Group` is deliberately separate from `Category`. Category is a display heading for the command
 list — strings like "Work Items" — and using it as a prefix would produce command names nobody
 would type. Grouping is a rename, not a prefix.
