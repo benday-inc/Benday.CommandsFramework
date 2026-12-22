@@ -495,6 +495,17 @@ within one table, an unreadable `When`, or a command that is not there, and
 not define. `{Key}` cannot be checked ahead of time: columns only exist once a table is written.
 Core only declares and checks. Nothing in core acts on a row action; the TUI does.
 
+They travel in the schema as `CommandInfo.RowActions` (`CommandRowActionInfo`: flat, with
+`CommandPath` resolved through the registry, a `[CommandAlias]`'s values folded into `Arguments`
+under the action's own, and `When` taken apart). It is a **separate type from `RowActionInfo`** on
+purpose: that one has no public constructor, so putting it in the schema would make
+`JsonSerializer.Deserialize<CommandSchema>` throw where it currently hands back blank objects.
+**The schema version did not change.** A version says a reader would get something *wrong* by
+not knowing — as it would have with `ArgumentSyntax`. A reader that ignores `RowActions` loses
+only the feature, and bumping would make every installed cmdui refuse every tool built from
+here on. cmdui mirrors them as `ToolRowActionInfo` and does nothing with them yet: it reads a
+tool's output as text, so it has no rows to offer an action on.
+
 **Excel holds 32,767 characters in a cell** (`CsvWriter.ExcelMaxCellLength`), and past that it does
 not truncate — it fills the cell, loses track of the quoted field, and spills the remainder into
 following rows split on every comma, which misaligns everything below it. `CsvWriter.MaxFieldLength`

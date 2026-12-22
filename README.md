@@ -980,6 +980,8 @@ Nothing on a console changes. In the [terminal UI](#terminal-ui), enter on a row
 - **Arguments carry over.** Whatever was typed for the listing command is handed to the next one wherever it has an argument by the same name, so an action does not have to repeat which server and which project. What the action sets wins. Values from stored configuration are not carried; the next command reads them itself.
 - **`Command` is the name as typed** — `widget show` for a command in a group — and can be an alias.
 
+Row actions travel in the `--json` schema as each command's `RowActions`, with the command they run already resolved to its real name (`CommandPath`), any `[CommandAlias]` values folded into `Arguments`, and the condition taken apart into `WhenColumn`, `WhenValue` and `WhenIsNegated`.
+
 A mistake in an action is otherwise only found by someone selecting a row and pressing a key, so check from a unit test:
 
 ```csharp

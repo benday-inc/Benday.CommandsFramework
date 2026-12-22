@@ -399,8 +399,10 @@ Each phase ships on its own.
 - **`d` is the detail view** on every table, because enter is taken where there are actions.
 - **Duplicate action names are per table.** `Show` on table A and `Show` on table B is two
   actions, not a mistake.
-- **Not in the schema.** `RowActions` is on `CommandRegistration` and not on `CommandInfo`,
-  so `--json` does not carry it and cmdui knows nothing of it. Nothing reads it there yet.
+- **In the schema, and unused there.** `CommandInfo.RowActions` carries them in `--json`,
+  already resolved, and cmdui mirrors them. cmdui cannot act on them until a tool can hand
+  its tables over as data rather than text, which is phase 5. The schema version stayed at
+  3: the property is additive, and a new version would lock out every installed cmdui.
 - **Nothing confirms a destructive action.** Enter on a row runs the first action. A tool
   should not make its first action one that changes something; a command that prompts
   (`PromptForYesNo`) is asked through the interface as usual.

@@ -225,6 +225,7 @@ internal static class RowActionCommands
     }
 
     [Command(Group = "ra group", Name = "target", Aliases = ["ra-target"])]
+    [CommandAlias("ra-target-named", "name=from the alias", "id=1")]
     internal class Target : Base
     {
         public Target(CommandExecutionInfo info, ITextOutputProvider outputProvider)
@@ -288,11 +289,187 @@ internal static class RowActionCommands
             : base(info, outputProvider) { }
     }
 
+    [Command(Name = "ra-runs-preset-alias")]
+    [RowAction("Show", Command = "ra-target-named",
+        Arguments = ["id={Id}", "name=from the action"])]
+    internal class RunsPresetAlias : Base
+    {
+        public RunsPresetAlias(CommandExecutionInfo info, ITextOutputProvider outputProvider)
+            : base(info, outputProvider) { }
+    }
+
     [Command(Name = "ra-flag-and-equals")]
     [RowAction("Query", Command = "ra-target", Arguments = ["verbose", "wiql=State=Active"])]
     internal class FlagAndEquals : Base
     {
         public FlagAndEquals(CommandExecutionInfo info, ITextOutputProvider outputProvider)
             : base(info, outputProvider) { }
+    }
+}
+
+/// <summary>
+/// Tests that row actions travel in the --json schema, and that cmdui's mirror of the
+/// schema reads them.
+/// </summary>
+[Collection(ProcessExitCodeCollection.Name)]
+public class RowActionSchemaFixture
+{
+    private static async Task<string> GetSchemaJson()
+    {
+        var options = new DefaultProgramOptions
+        {
+            ApplicationName = "Test Sample Application",
+            ConfigurationFolderName = "TestSampleApplication-Deleteable",
+            OutputProvider = new StringBuilderTextOutputProvider(),
+            UsesConfiguration = false
+        };
+
+        var program = new DefaultProgram(options, typeof(SampleCommand1).Assembly);
+
+        var originalExitCode = Environment.ExitCode;
+
+        try
+        {
+            await program.RunAsync(
+                [ArgumentFrameworkConstants.ArgumentJson], TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            Environment.ExitCode = originalExitCode;
+        }
+
+        return ((StringBuilderTextOutputProvider)options.OutputProvider).GetResultOutput();
+    }
+
+    private static System.Text.Json.JsonElement GetCommand(
+        System.Text.Json.JsonDocument document, string name)
+    {
+        return document.RootElement.GetProperty("Commands")
+            .EnumerateArray()
+            .Single(x => x.GetProperty("Name").GetString() == name);
+    }
+
+    [Fact]
+    public async Task Schema_CarriesACommandsRowActions()
+    {
+        // act
+        using var document = System.Text.Json.JsonDocument.Parse(await GetSchemaJson());
+
+        var actions = GetCommand(document, ApplicationConstants.CommandName_Parts)
+            .GetProperty("RowActions")
+            .EnumerateArray()
+            .ToList();
+
+        // assert
+        Assert.Equal(
+            new[] { "Show", "History", "Retire", "Stock" },
+            actions.Select(x => x.GetProperty("Name").GetString()));
+
+        var show = actions[0];
+
+        Assert.Equal(
+            ApplicationConstants.CommandName_PartShow, show.GetProperty("CommandPath").GetString());
+        Assert.Equal("{Id}", show.GetProperty("Arguments").GetProperty("id").GetString());
+        Assert.Equal("Parts", show.GetProperty("Table").GetString());
+        Assert.Equal(string.Empty, show.GetProperty("When").GetString());
+
+        var retire = actions[2];
+
+        Assert.Equal("State!=Retired", retire.GetProperty("When").GetString());
+        Assert.Equal("State", retire.GetProperty("WhenColumn").GetString());
+        Assert.Equal("Retired", retire.GetProperty("WhenValue").GetString());
+        Assert.True(retire.GetProperty("WhenIsNegated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Schema_ACommandWithNoRowActions_HasAnEmptyList()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(await GetSchemaJson());
+
+        var actions = GetCommand(document, ApplicationConstants.CommandName_Table)
+            .GetProperty("RowActions");
+
+        Assert.Equal(System.Text.Json.JsonValueKind.Array, actions.ValueKind);
+        Assert.Equal(0, actions.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Schema_VersionIsUnchanged()
+    {
+        // Row actions were added without a new schema version, deliberately. A reader that
+        // does not know the property ignores it, and a tool without it has no row actions,
+        // which is what an empty list says too. A new version would make every cmdui
+        // already installed refuse every tool built from here on, for nothing.
+        using var document = System.Text.Json.JsonDocument.Parse(await GetSchemaJson());
+
+        Assert.Equal(3, document.RootElement.GetProperty("SchemaVersion").GetInt32());
+    }
+
+    [Fact]
+    public async Task CmdUi_ReadsRowActions()
+    {
+        // act
+        var schema = Benday.CommandsFramework.CmdUi.Services.ToolSchemaService.ParseSchema(
+            await GetSchemaJson());
+
+        var parts = schema.Commands.Single(
+            x => x.PathAsString == ApplicationConstants.CommandName_Parts);
+
+        // assert
+        Assert.Equal(4, parts.RowActions.Count);
+
+        var retire = parts.RowActions[2];
+
+        Assert.Equal("Retire", retire.Name);
+        Assert.Equal("{Id}", retire.Arguments["id"]);
+        Assert.True(retire.HasCondition);
+        Assert.True(retire.WhenIsNegated);
+
+        // the path is what finds the command to run
+        Assert.Contains(schema.Commands, x => x.PathAsString == retire.CommandPath);
+
+        Assert.False(parts.RowActions[0].HasCondition);
+    }
+
+    [Fact]
+    public void CmdUi_ASchemaWithoutRowActions_ReadsAsNone()
+    {
+        // a tool built before row actions were in the schema
+        var schema = Benday.CommandsFramework.CmdUi.Services.ToolSchemaService.ParseSchema(
+            """{"SchemaVersion":3,"Commands":[{"Name":"old"}]}""");
+
+        Assert.Empty(Assert.Single(schema.Commands).RowActions);
+    }
+
+    [Fact]
+    public void AnActionThroughAnAlias_GetsTheRealPathAndTheAliasValues()
+    {
+        // arrange
+        var registry = CommandRegistry.BuildFromTypes(
+            [typeof(RowActionCommands.RunsPresetAlias), typeof(RowActionCommands.Target)]);
+
+        var action = registry.Find("ra-runs-preset-alias")!.RowActions.Single();
+
+        // act
+        var info = CommandRowActionInfo.From(action, registry);
+
+        // assert -- the action's own value wins over the alias's
+        Assert.Equal("ra-target-named", info.CommandName);
+        Assert.Equal("ra group target", info.CommandPath);
+        Assert.Equal("{Id}", info.Arguments["id"]);
+        Assert.Equal("from the action", info.Arguments["NAME"]);
+    }
+
+    [Fact]
+    public void AnActionThatRunsNothing_HasNoPath()
+    {
+        var registry = CommandRegistry.BuildFromTypes(
+            [typeof(RowActionCommands.RunsNothing), typeof(RowActionCommands.Target)]);
+
+        var info = CommandRowActionInfo.From(
+            registry.Find("ra-runs-nothing")!.RowActions.Single(), registry);
+
+        Assert.Equal("no-such-command", info.CommandName);
+        Assert.Equal(string.Empty, info.CommandPath);
     }
 }

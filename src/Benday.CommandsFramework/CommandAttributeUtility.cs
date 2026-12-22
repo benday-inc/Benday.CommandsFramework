@@ -819,6 +819,16 @@ public class CommandAttributeUtility
             .Where(x => x.HasArguments)
             .ToList();
 
+        if (registration.RowActions.Count > 0)
+        {
+            var registry = GetRegistry(asm);
+
+            info.RowActions = registration.RowActions
+                .Where(x => x.Name.Length > 0)
+                .Select(x => CommandRowActionInfo.From(x, registry))
+                .ToList();
+        }
+
         var execInfo = new CommandExecutionInfo
         {
             Request = new CommandCallRequest(registration.Name),

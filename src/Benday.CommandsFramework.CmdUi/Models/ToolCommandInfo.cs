@@ -38,6 +38,56 @@ public class ToolCommandInfo
     /// cannot. Empty for a tool built against a framework version that predates them.
     /// </summary>
     public List<ToolArgumentRuleInfo> Rules { get; set; } = new();
+
+    /// <summary>
+    /// What a row of the table this command writes can be handed to. Mirrors
+    /// CommandInfo.RowActions. Empty for a tool built before they were in the schema.
+    /// </summary>
+    public List<ToolRowActionInfo> RowActions { get; set; } = new();
+}
+
+/// <summary>
+/// Mirrors CommandRowActionInfo: a command that can be run on one row of a table.
+/// </summary>
+/// <remarks>
+/// Nothing here uses these yet. cmdui reads a tool's output as text, so it has no rows to
+/// offer an action on until a tool can hand its tables over as data.
+/// </remarks>
+public class ToolRowActionInfo
+{
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The command as the tool's author wrote it, which can be an alias.
+    /// </summary>
+    public string CommandName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The command's real name, group included: what ToolCommandInfo.PathAsString is for
+    /// the command to run. Empty when the tool has no such command.
+    /// </summary>
+    public string CommandPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Argument values by name. '{Key}' in a value stands for the text of the column with
+    /// that key; an empty value is a flag.
+    /// </summary>
+    public Dictionary<string, string> Arguments { get; set; } = new();
+
+    public string Table { get; set; } = string.Empty;
+
+    public string When { get; set; } = string.Empty;
+
+    public string WhenColumn { get; set; } = string.Empty;
+
+    public string WhenValue { get; set; } = string.Empty;
+
+    public bool WhenIsNegated { get; set; }
+
+    /// <summary>
+    /// Is the action only offered on some rows?
+    /// </summary>
+    public bool HasCondition => string.IsNullOrWhiteSpace(WhenColumn) == false;
 }
 
 /// <summary>
