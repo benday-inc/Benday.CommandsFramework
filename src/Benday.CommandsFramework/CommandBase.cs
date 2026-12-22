@@ -302,6 +302,44 @@ public abstract class CommandBase : IDisposable
         _OutputProvider.WriteError(text);
     }
 
+    /// <summary>
+    /// Write a table to the output provider. Does nothing in quiet mode.
+    /// </summary>
+    /// <remarks>
+    /// On a console this prints what WriteLine(table.ToText()) prints. The difference is for
+    /// anything that can do more with rows than print them: written this way, it is handed
+    /// the rows.
+    /// </remarks>
+    /// <param name="table">The table</param>
+    protected virtual void WriteTable(DataFormatting.CommandTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        if (IsQuietMode == true)
+        {
+            return;
+        }
+
+        _OutputProvider.WriteTable(table);
+    }
+
+    /// <summary>
+    /// Write a table that was built with a TableFormatter. Does nothing in quiet mode.
+    /// </summary>
+    /// <remarks>
+    /// The one line change for a command that already builds one:
+    /// WriteLine(table.FormatTable()) becomes WriteTable(table), and what it prints on a
+    /// console does not change.
+    /// </remarks>
+    /// <param name="table">The filled in formatter</param>
+    /// <param name="name">What the table is, for something that shows it a title</param>
+    protected void WriteTable(DataFormatting.TableFormatter table, string name = "")
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        WriteTable(DataFormatting.CommandTable.FromTableFormatter(table, name));
+    }
+
     private IProgress<CommandProgress>? _Progress;
 
     /// <summary>

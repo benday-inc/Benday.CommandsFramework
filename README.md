@@ -73,6 +73,8 @@ Let us know by submitting an [issue](https://github.com/benday-inc/Benday.Comman
 - [Terminal UI](#terminal-ui)
 - [Data Formatting Utilities](#data-formatting-utilities)
   - [TableFormatter](#tableformatter)
+  - [CommandTable](#commandtable)
+  - [Row actions](#row-actions)
   - [CsvReader](#csvreader)
   - [CsvWriter](#csvwriter)
 - [Built-in Keywords](#built-in-keywords)
@@ -593,6 +595,22 @@ mytool widget list --filter blue
 Resolution is greedy longest-first, so a two-word name wins over a one-word name that happens
 to match the first word. A group on its own is not a command.
 
+A command name that matches nothing is reported with what was probably meant:
+
+```
+$ mytool greting --name Ann
+Invalid command name 'greting'. Did you mean 'greeting'?
+
+$ mytool widget
+Invalid command name 'widget'. Did you mean one of these? 'widget list', 'widget show'
+```
+
+It recognises a group typed on its own, a name with a typo in it, and the right words typed
+incompletely or in the wrong order (`list widget`, or `workitem` for `getworkitem`). Nothing is
+run on a guess — it is still an error, on stderr, with a failing exit code — and when nothing is
+close it says nothing extra. `CommandRegistry.GetSuggestions()` is the same lookup for a program
+that reports its own errors.
+
 `Group` is deliberately separate from `Category`. Category is a display heading for the command
 list — strings like "Work Items" — and using it as a prefix would produce command names nobody
 would type. Grouping is a rename, not a prefix.
@@ -836,6 +854,21 @@ What the interface does:
   channels kept visually apart and progress redrawn in place. A command that prompts is asked
   through the interface, so `Prompt()` and `PromptForYesNo()` work with no knowledge that
   they are inside one. Ctrl-C cancels the command rather than the interface.
+- **Look through the rows** a command wrote with [`WriteTable()`](#commandtable). After the
+  run, enter opens the table full screen: arrow keys to move, `s` to sort by the next column
+  (numbers and dates sort as what they are), `/` to filter to rows containing every word
+  typed, enter for every column of one row including the hidden ones, `c` to copy what
+  identifies the row, and `o` to open a column marked `AsLink()` in the browser. `?` lists
+  the keys. A command that still writes its table with `WriteLine()` runs as it always did;
+  it just has no rows to look through.
+- **Run a command on a row.** Where the command that wrote the table declares
+  [row actions](#row-actions), enter runs the first one on the selected row, `a` lists all of
+  them, and `e` stops at the command's form first. The row fills in the arguments. A command
+  that needs something the row does not have opens its form with the rest filled in. If the
+  command it runs writes a table too, that table opens, and esc comes back to the first one
+  exactly as it was left. `r` runs the listing command again, keeping the filter, the sort
+  and the selected row. `d` shows every column of the row, which is what enter does on a
+  table with no actions.
 
 Running in process is what makes this different from `cmdui`: the form holds the real
 `IArgument` objects rather than a JSON mirror of them, so validating a field is a direct call
@@ -882,6 +915,81 @@ Use `AddDataWithFilter()` to only include rows where any column value contains a
 formatter.AddDataWithFilter("port", "Bob", "Designer", "Portland");   // included
 formatter.AddDataWithFilter("port", "Alice", "Developer", "Seattle"); // excluded
 ```
+
+### CommandTable
+
+`WriteLine(formatter.FormatTable())` hands over text. `WriteTable()` hands over the rows, and on a console prints the same thing. The difference is for anything that can do more with rows than print them — a test asserting on what a command produced, or an interface that sorts and filters.
+
+```csharp
+using Benday.CommandsFramework.DataFormatting;
+
+var table = new CommandTable("Work items");
+
+table.AddColumn("Id").AsKey().AlignRight();
+table.AddColumn("Title");
+table.AddColumn("Changed").WithFormat("yyyy-MM-dd");
+table.AddColumn("Url").AsLink().Hidden();
+
+table.AddRow(item.Id, item.Title, item.ChangedDate, item.WebUrl);
+
+WriteTable(table);
+```
+
+Or from a list of objects, one row each:
+
+```csharp
+WriteTable(CommandTable.From(repos, "Repositories")
+    .Column("Name", x => x.Name)
+    .Column("Id", x => x.Id).AsKey()
+    .Column("Url", x => x.WebUrl).AsLink());
+```
+
+- **Cells are values, not text.** A column formats its value for display (`WithFormat()`), and the value itself is kept, so a date or a number can be sorted as what it is.
+- **A column has a key as well as a heading.** The key defaults to the heading with the whitespace removed (`"Ref Name"` → `RefName`), is matched without regard to case, and can be set with `AddColumn(name, key)`. Refer to a column by its key and rewording the heading breaks nothing.
+- **`Hidden()` columns travel with the row but are not printed** — an id or an address that would waste the width of a list.
+- **A command that already builds a `TableFormatter` changes one line:** `WriteLine(formatter.FormatTable())` becomes `WriteTable(formatter)`, and prints exactly what it printed before.
+- A table is result output: it goes to stdout and quiet mode suppresses it.
+
+In a test, `StringBuilderTextOutputProvider.Tables` holds every table that was written:
+
+```csharp
+var table = Assert.Single(output.Tables);
+
+Assert.Equal(3, table.Rows.Count);
+Assert.Equal("Grommet", table.Rows[2].GetText("Name"));
+```
+
+### Row actions
+
+A command that lists things and a command that does something to one of them are usually both there already. `[RowAction]` joins them: it says a row of the table this command writes can be handed to that command.
+
+```csharp
+[Command(Name = "listworkitems")]
+[RowAction("Show", Command = "getworkitem", Arguments = ["id={Id}"])]
+[RowAction("Close", Command = "setworkitemstate",
+    Arguments = ["id={Id}", "state=Closed"], When = "State!=Closed")]
+public class ListWorkItemsCommand : Command
+```
+
+Nothing on a console changes. In the [terminal UI](#terminal-ui), enter on a row runs `getworkitem` for it.
+
+- **Arguments are written as they are on a `[CommandAlias]`**: `name=value`, or a bare name for a flag. `{Key}` is replaced with the text of the column that has that key, for the selected row.
+- **The first action is what enter does.** The rest are a key away.
+- **`When`** offers an action only on some rows: `Column=value` or `Column!=value`, compared without regard to case.
+- **`Table`** ties an action to one table by name, for a command that writes several. Without it the action applies to every table the command writes.
+- **Arguments carry over.** Whatever was typed for the listing command is handed to the next one wherever it has an argument by the same name, so an action does not have to repeat which server and which project. What the action sets wins. Values from stored configuration are not carried; the next command reads them itself.
+- **`Command` is the name as typed** — `widget show` for a command in a group — and can be an alias.
+
+Row actions travel in the `--json` schema as each command's `RowActions`, with the command they run already resolved to its real name (`CommandPath`), any `[CommandAlias]` values folded into `Arguments`, and the condition taken apart into `WhenColumn`, `WhenValue` and `WhenIsNegated`.
+
+A mistake in an action is otherwise only found by someone selecting a row and pressing a key, so check from a unit test:
+
+```csharp
+Assert.Empty(registry.Problems);                       // a command that does not exist, a duplicate, a bad When
+Assert.Empty(utility.GetArgumentProblems(assembly));   // an argument the command does not define
+```
+
+A `{Key}` naming a column the table does not have cannot be checked ahead of time, because columns only exist once a table is written. The action is listed as unavailable, with the reason.
 
 ### CsvReader
 

@@ -164,6 +164,6 @@ public sealed class TuiCommandRunner
     {
         timer.Stop();
 
-        return new TuiRunResult(result, Output.Lines, timer.Elapsed, exception);
+        return new TuiRunResult(result, Output.Lines, timer.Elapsed, exception, Output.Tables);
     }
 }

@@ -34,4 +34,10 @@ public class CommandInfo
     /// that a form can apply them as it is being filled in rather than only on submit.
     /// </summary>
     public List<ArgumentRuleInfo> Rules { get; internal set; } = new();
+
+    /// <summary>
+    /// What a row of the table this command writes can be handed to, as declared with
+    /// RowActionAttribute. Empty for a command that declares none, which is most of them.
+    /// </summary>
+    public List<CommandRowActionInfo> RowActions { get; internal set; } = new();
 }

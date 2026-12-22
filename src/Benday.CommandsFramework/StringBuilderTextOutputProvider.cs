@@ -133,4 +133,24 @@ public class StringBuilderTextOutputProvider : ITextOutputProvider
 
         WriteStatus(progress.ToString());
     }
+
+    /// <summary>
+    /// Every table, in order, so a test can assert on the rows a command produced rather
+    /// than on how they were padded.
+    /// </summary>
+    public List<DataFormatting.CommandTable> Tables { get; } = new();
+
+    /// <summary>
+    /// Record a table. It is also written to the result channel as text, so output that is
+    /// read as text is what a console would have shown.
+    /// </summary>
+    /// <param name="table">The table</param>
+    public void WriteTable(DataFormatting.CommandTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table, nameof(table));
+
+        Tables.Add(table);
+
+        WriteLine(table.ToText());
+    }
 }

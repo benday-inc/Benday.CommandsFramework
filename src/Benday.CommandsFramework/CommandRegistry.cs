@@ -248,7 +248,10 @@ public sealed class CommandRegistry
                 attribute,
                 type.Assembly,
                 builtInAssembly is not null && type.Assembly == builtInAssembly,
-                GetAliases(type, attribute)));
+                GetAliases(type, attribute),
+                type.GetCustomAttributes<RowActionAttribute>()
+                    .Select(x => new RowActionInfo(x))
+                    .ToList()));
         }
 
         ThrowOnAmbiguity(registrations);
@@ -366,6 +369,8 @@ public sealed class CommandRegistry
                     "keyword. The keyword wins, so the command can never be run.");
             }
 
+            problems.AddRange(GetRowActionProblems(registration, registrations));
+
             foreach (var alias in registration.Aliases)
             {
                 if (string.IsNullOrWhiteSpace(alias.Alias) == true)
@@ -386,6 +391,62 @@ public sealed class CommandRegistry
                         "reserved framework keyword. The keyword wins, so this alias can " +
                         "never be used.");
                 }
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Checks the row actions a command declares. An action that cannot work is only ever
+    /// discovered by someone selecting a row and pressing a key, so it is reported here.
+    /// </summary>
+    private static List<string> GetRowActionProblems(
+        CommandRegistration registration, IReadOnlyList<CommandRegistration> registrations)
+    {
+        var problems = new List<string>();
+
+        var names = registrations
+            .Select(x => x.PathAsString)
+            .Concat(registrations.SelectMany(x => x.Aliases.Select(alias => alias.Alias)))
+            .Where(x => string.IsNullOrWhiteSpace(x) == false)
+            .ToHashSet(ArgumentCollection.ArgumentNameComparer);
+
+        var seen = new HashSet<string>(ArgumentCollection.ArgumentNameComparer);
+
+        foreach (var action in registration.RowActions)
+        {
+            if (action.Name.Length == 0)
+            {
+                problems.Add(
+                    $"Command '{registration.PathAsString}' has a row action with no name.");
+
+                continue;
+            }
+
+            var label = $"Row action '{action.Name}' on command '{registration.PathAsString}'";
+
+            // the same name twice is fine when the two belong to different tables
+            if (seen.Add($"{action.Table}\u001f{action.Name}") == false)
+            {
+                problems.Add($"{label} is declared more than once.");
+            }
+
+            if (action.CommandName.Length == 0)
+            {
+                problems.Add($"{label} does not say which command it runs.");
+            }
+            else if (names.Contains(action.CommandName) == false)
+            {
+                problems.Add(
+                    $"{label} runs '{action.CommandName}', which is not a command.");
+            }
+
+            if (action.IsConditionValid == false)
+            {
+                problems.Add(
+                    $"{label} has a condition that cannot be read: '{action.When}'. " +
+                    "Write it as 'Column=value' or 'Column!=value'.");
             }
         }
 
@@ -479,5 +540,53 @@ public sealed class CommandRegistry
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The most names GetSuggestions() offers unless told otherwise. More than a few stops
+    /// being a suggestion and becomes the command list.
+    /// </summary>
+    public const int DefaultSuggestionCount = 3;
+
+    /// <summary>
+    /// Works out which commands someone probably meant by a command line that matches none.
+    /// </summary>
+    /// <remarks>
+    /// Recognises the name of a group typed on its own, a name with a slip of the fingers in
+    /// it, and the right words typed incompletely or in the wrong order. Reads the registry
+    /// and instantiates nothing.
+    /// </remarks>
+    /// <param name="tokens">Command line tokens, starting where the command name should be</param>
+    /// <param name="maximum">The most to return</param>
+    /// <returns>Names that can be typed as they are, best first; empty when nothing is close</returns>
+    public IReadOnlyList<string> GetSuggestions(
+        IReadOnlyList<string> tokens, int maximum = DefaultSuggestionCount)
+    {
+        return CommandNameSuggester.GetSuggestions(Registrations, tokens, maximum);
+    }
+
+    /// <summary>
+    /// What to say about a command line that matches no command: that the name is not valid
+    /// and, when something is close, what was probably meant.
+    /// </summary>
+    /// <param name="tokens">Command line tokens, starting where the command name should be</param>
+    public string GetInvalidCommandNameMessage(IReadOnlyList<string> tokens)
+    {
+        var typed = tokens is null || tokens.Count == 0 ? string.Empty : tokens[0];
+
+        var message = $"Invalid command name '{typed}'.";
+
+        var suggestions = GetSuggestions(tokens ?? []);
+
+        if (suggestions.Count == 0)
+        {
+            return message;
+        }
+
+        var names = string.Join(", ", suggestions.Select(x => $"'{x}'"));
+
+        return suggestions.Count == 1
+            ? $"{message} Did you mean {names}?"
+            : $"{message} Did you mean one of these? {names}";
     }
 }

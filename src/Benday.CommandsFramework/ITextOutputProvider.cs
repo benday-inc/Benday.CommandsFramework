@@ -73,4 +73,16 @@ public interface ITextOutputProvider
     /// </remarks>
     /// <param name="progress">The report</param>
     void ReportProgress(CommandProgress progress) => WriteStatus(progress.ToString());
+
+    /// <summary>
+    /// Write a table the command produced.
+    /// </summary>
+    /// <remarks>
+    /// A table is part of the result, so the default writes it to the result channel as the
+    /// text it has always been -- which means a provider written before tables existed still
+    /// shows one correctly. An interface that can do more with rows than print them
+    /// overrides this and gets the rows.
+    /// </remarks>
+    /// <param name="table">The table</param>
+    void WriteTable(DataFormatting.CommandTable table) => WriteLine(table.ToText());
 }

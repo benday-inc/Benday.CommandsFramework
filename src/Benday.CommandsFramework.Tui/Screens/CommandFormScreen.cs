@@ -19,13 +19,18 @@ internal sealed class CommandFormScreen
     private readonly IAnsiConsole _Console;
     private readonly TuiCommandForm _Form;
     private readonly TuiCommandRunner? _Runner;
+    private readonly TuiSession? _Session;
 
     public CommandFormScreen(
-        IAnsiConsole console, TuiCommandForm form, TuiCommandRunner? runner = null)
+        IAnsiConsole console,
+        TuiCommandForm form,
+        TuiCommandRunner? runner = null,
+        TuiSession? session = null)
     {
         _Console = console;
         _Form = form;
         _Runner = runner;
+        _Session = session;
     }
 
     /// <summary>
@@ -417,9 +422,21 @@ internal sealed class CommandFormScreen
     /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        await new CommandRunScreen(_Console, _Runner!).ShowAsync(_Form, cancellationToken);
+        var result = await new CommandRunScreen(_Console, _Runner!)
+            .ShowAsync(_Form, cancellationToken);
 
-        if (_Console.Profile.Capabilities.Interactive == true)
+        if (result.Tables.Count > 0 && _Session is not null)
+        {
+            // rows are worth more than the text of them: offer to look through them, and
+            // to run what the command says can be run on one
+            await new ResultsNavigator(_Console, _Session, _Runner!)
+                .BrowseAsync(_Form, result, askFirst: true, cancellationToken);
+        }
+        else if (result.Tables.Count > 0)
+        {
+            ResultTableScreen.Offer(_Console, result.Tables, cancellationToken);
+        }
+        else if (_Console.Profile.Capabilities.Interactive == true)
         {
             _Console.Prompt(
                 new TextPrompt<string>("[grey]Press enter to go back to the form.[/]")

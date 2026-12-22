@@ -1,5 +1,7 @@
 using System.Text;
 
+using Benday.CommandsFramework.DataFormatting;
+
 namespace Benday.CommandsFramework.Tui.Model;
 
 /// <summary>
@@ -19,6 +21,7 @@ public sealed class TuiTextOutputProvider : ITextOutputProvider
 {
     private readonly object _Gate = new();
     private readonly List<TuiOutputLine> _Lines = [];
+    private readonly List<CommandTable> _Tables = [];
     private readonly StringBuilder _Pending = new();
     private int _Width = CommandFrameworkConstants.DefaultOutputWidth;
 
@@ -26,6 +29,11 @@ public sealed class TuiTextOutputProvider : ITextOutputProvider
     /// Raised for each line, as it is written.
     /// </summary>
     public event Action<TuiOutputLine>? LineWritten;
+
+    /// <summary>
+    /// Raised for each table, as it is written and before its lines are.
+    /// </summary>
+    public event Action<CommandTable>? TableWritten;
 
     /// <summary>
     /// Raised for each progress report from a running command.
@@ -45,6 +53,35 @@ public sealed class TuiTextOutputProvider : ITextOutputProvider
             }
         }
     }
+
+    /// <summary>
+    /// Every table written since the last Clear(), in the order they were written.
+    /// </summary>
+    /// <remarks>
+    /// A table is also written to Lines as text, so anything reading the output as lines
+    /// sees what a console would have shown. This is where the rows are.
+    /// </remarks>
+    public IReadOnlyList<CommandTable> Tables
+    {
+        get
+        {
+            lock (_Gate)
+            {
+                return _Tables.ToList();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The most rows of a table to write as lines, or null for all of them.
+    /// </summary>
+    /// <remarks>
+    /// A table of five hundred rows written into a transcript pushes everything else off
+    /// the screen. Where the rows can be looked at some other way, the transcript gets the
+    /// first few and a line saying how many there are; the table itself always has them all.
+    /// Null by default, because where there is no other way the lines are the only copy.
+    /// </remarks>
+    public int? InlineTableRowLimit { get; set; }
 
     /// <summary>
     /// Every progress report since the last Clear(). The most recent one is what a display
@@ -106,6 +143,7 @@ public sealed class TuiTextOutputProvider : ITextOutputProvider
         lock (_Gate)
         {
             _Lines.Clear();
+            _Tables.Clear();
             _Pending.Clear();
             ProgressReports = [];
         }
@@ -163,6 +201,68 @@ public sealed class TuiTextOutputProvider : ITextOutputProvider
     /// </summary>
     /// <param name="line">Text to write</param>
     public void WriteError(string line) => Add(TuiOutputChannel.Error, line);
+
+    /// <summary>
+    /// Write a table the command produced.
+    /// </summary>
+    /// <remarks>
+    /// Kept as rows, and also written to the result channel as the lines a console would
+    /// have shown, a line at a time and in write order with everything else.
+    /// </remarks>
+    /// <param name="table">The table</param>
+    public void WriteTable(CommandTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+
+        lock (_Gate)
+        {
+            _Tables.Add(table);
+        }
+
+        TableWritten?.Invoke(table);
+
+        var lines = GetTableLines(table);
+        var limit = InlineTableRowLimit;
+
+        // the first line is the headings, so the rows start at the second
+        var shown = limit is null || limit < 0
+            ? table.Rows.Count
+            : Math.Min(limit.Value, table.Rows.Count);
+
+        for (var index = 0; index < lines.Count && index <= shown; index++)
+        {
+            Add(TuiOutputChannel.Result, lines[index]);
+        }
+
+        if (shown < table.Rows.Count)
+        {
+            Add(
+                TuiOutputChannel.Status,
+                $"Showing {shown} of {table.Rows.Count} rows.");
+        }
+
+        // the blank line that WriteLine(table.ToText()) has always left under a table
+        Add(TuiOutputChannel.Result, string.Empty);
+    }
+
+    /// <summary>
+    /// The table's text as lines: the headings, then one per row.
+    /// </summary>
+    private static List<string> GetTableLines(CommandTable table)
+    {
+        var lines = table.ToText()
+            .Replace("\r\n", "\n")
+            .Split('\n')
+            .ToList();
+
+        // the text ends with a line ending, which a split turns into an empty last entry
+        if (lines.Count > 0 && lines[lines.Count - 1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        return lines;
+    }
 
     /// <summary>
     /// Take a progress report from a running command.

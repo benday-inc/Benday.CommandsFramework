@@ -139,11 +139,14 @@ public class DefaultProgram : ICommandProgram
             // Resolve() rather than Find(): a command name can be more than one token when
             // the command declares a group, and matching is greedy longest first so a two
             // segment name wins over a one segment name that matches the first token.
-            var resolution = util.GetRegistry(ImplementationAssembly).Resolve(args);
+            var registry = util.GetRegistry(ImplementationAssembly);
+
+            var resolution = registry.Resolve(args);
 
             if (resolution is null)
             {
-                throw new KnownException($"Invalid command name '{args[0]}'.");
+                // says what was probably meant, when something is close
+                throw new KnownException(registry.GetInvalidCommandNameMessage(args));
             }
 
             var registration = resolution.Registration;
