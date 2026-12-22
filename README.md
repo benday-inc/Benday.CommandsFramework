@@ -73,6 +73,7 @@ Let us know by submitting an [issue](https://github.com/benday-inc/Benday.Comman
 - [Terminal UI](#terminal-ui)
 - [Data Formatting Utilities](#data-formatting-utilities)
   - [TableFormatter](#tableformatter)
+  - [CommandTable](#commandtable)
   - [CsvReader](#csvreader)
   - [CsvWriter](#csvwriter)
 - [Built-in Keywords](#built-in-keywords)
@@ -881,6 +882,49 @@ Use `AddDataWithFilter()` to only include rows where any column value contains a
 ```csharp
 formatter.AddDataWithFilter("port", "Bob", "Designer", "Portland");   // included
 formatter.AddDataWithFilter("port", "Alice", "Developer", "Seattle"); // excluded
+```
+
+### CommandTable
+
+`WriteLine(formatter.FormatTable())` hands over text. `WriteTable()` hands over the rows, and on a console prints the same thing. The difference is for anything that can do more with rows than print them — a test asserting on what a command produced, or an interface that sorts and filters.
+
+```csharp
+using Benday.CommandsFramework.DataFormatting;
+
+var table = new CommandTable("Work items");
+
+table.AddColumn("Id").AsKey().AlignRight();
+table.AddColumn("Title");
+table.AddColumn("Changed").WithFormat("yyyy-MM-dd");
+table.AddColumn("Url").AsLink().Hidden();
+
+table.AddRow(item.Id, item.Title, item.ChangedDate, item.WebUrl);
+
+WriteTable(table);
+```
+
+Or from a list of objects, one row each:
+
+```csharp
+WriteTable(CommandTable.From(repos, "Repositories")
+    .Column("Name", x => x.Name)
+    .Column("Id", x => x.Id).AsKey()
+    .Column("Url", x => x.WebUrl).AsLink());
+```
+
+- **Cells are values, not text.** A column formats its value for display (`WithFormat()`), and the value itself is kept, so a date or a number can be sorted as what it is.
+- **A column has a key as well as a heading.** The key defaults to the heading with the whitespace removed (`"Ref Name"` → `RefName`), is matched without regard to case, and can be set with `AddColumn(name, key)`. Refer to a column by its key and rewording the heading breaks nothing.
+- **`Hidden()` columns travel with the row but are not printed** — an id or an address that would waste the width of a list.
+- **A command that already builds a `TableFormatter` changes one line:** `WriteLine(formatter.FormatTable())` becomes `WriteTable(formatter)`, and prints exactly what it printed before.
+- A table is result output: it goes to stdout and quiet mode suppresses it.
+
+In a test, `StringBuilderTextOutputProvider.Tables` holds every table that was written:
+
+```csharp
+var table = Assert.Single(output.Tables);
+
+Assert.Equal(3, table.Rows.Count);
+Assert.Equal("Grommet", table.Rows[2].GetText("Name"));
 ```
 
 ### CsvReader

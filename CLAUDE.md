@@ -454,6 +454,22 @@ broke no implementor; `DefaultProgramOptions` declares it settable.
 `DataFormatting/` has `CsvReader`, `CsvWriter`, `CsvRow`, and `TableFormatter` /
 `TableColumnDefinition` for tabular console output.
 
+**A table is written with `WriteTable(CommandTable)`, not `WriteLine(table.FormatTable())`.**
+`ITextOutputProvider.WriteTable()` is a default interface member that writes `ToText()` to the
+result channel, so a console prints what it always printed and a provider written before tables
+existed needs no change; a provider that can do more with rows overrides it. It goes through the
+provider rather than onto `CommandResult` so that a table lands **in write order** with everything
+else and quiet mode already applies. `StringBuilderTextOutputProvider.Tables` records them.
+
+`CommandTable` cells are `object?`, not strings — the column formats the value for display and the
+value is what gets sorted. A column's `Key` is separate from its `Name` (the heading) and is
+matched with `ArgumentNameComparer`; a duplicate key **throws**, as does a second `AsKey()` column.
+`ToText()` lays out through `TableFormatter`, so there is one text layout, and
+`CommandTable.FromTableFormatter()` is asserted to write byte-for-byte what `FormatTable()` wrote.
+That conversion is the one place keys are invented (`id`, `id_2`, `Column3`), because a
+`TableFormatter` built from a query result can repeat a heading or leave one blank. The TUI does
+not override `WriteTable()` yet — see `DESIGN-STRUCTURED-RESULTS.md`, phase 2.
+
 **Excel holds 32,767 characters in a cell** (`CsvWriter.ExcelMaxCellLength`), and past that it does
 not truncate — it fills the cell, loses track of the quoted field, and spills the remainder into
 following rows split on every comma, which misaligns everything below it. `CsvWriter.MaxFieldLength`
