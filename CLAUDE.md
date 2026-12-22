@@ -467,8 +467,8 @@ matched with `ArgumentNameComparer`; a duplicate key **throws**, as does a secon
 `ToText()` lays out through `TableFormatter`, so there is one text layout, and
 `CommandTable.FromTableFormatter()` is asserted to write byte-for-byte what `FormatTable()` wrote.
 That conversion is the one place keys are invented (`id`, `id_2`, `Column3`), because a
-`TableFormatter` built from a query result can repeat a heading or leave one blank. The TUI does
-not override `WriteTable()` yet — see `DESIGN-STRUCTURED-RESULTS.md`, phase 2.
+`TableFormatter` built from a query result can repeat a heading or leave one blank. The TUI
+overrides `WriteTable()` to keep the rows — see **Terminal UI** below.
 
 **Excel holds 32,767 characters in a cell** (`CsvWriter.ExcelMaxCellLength`), and past that it does
 not truncate — it fills the cell, loses track of the quoted field, and spills the remainder into
@@ -612,6 +612,30 @@ process here is an interface with a screen full of work in it, so a command that
 the user that command. `KnownException` becomes `CommandResult.Failed`, an unexpected
 exception becomes `Failed` plus `TuiRunResult.Exception`, and cancellation is
 `CommandResult.Cancelled` rather than a failure. Nothing assigns `Environment.ExitCode`.
+
+**A table is kept as rows and also written as lines.** `TuiTextOutputProvider.WriteTable()`
+records the table on `Tables` (and so `TuiRunResult.Tables`) and writes `ToText()` to the result
+channel a line at a time, so `Lines` / `GetOutput()` still read the way a console would have.
+`InlineTableRowLimit` caps the lines — null by default, and set by `CommandRunScreen` only when
+the console is interactive, because where the viewer cannot be opened the lines are the only copy.
+
+**The result viewer is `Model/TuiResultTable` plus `Screens/ResultTableScreen`**, opened from
+`ResultTableScreen.Offer()` after a run that wrote tables. Sort, filter, selection and scrolling
+are all methods on the model; the screen maps keys to them and draws. It is the one screen with
+its own key loop and the one that uses the alternate screen buffer, and it writes a frame of
+exactly `Height` lines each exactly `Width - 1` wide over the last one rather than clearing.
+`LastFrame` is that frame as plain text, which is what the tests assert on.
+
+- The filter is **whole words, all of them, any visible column** — not `FuzzyMatch`. Scattered
+  letters are how a command is found by name; against rows of data they match nearly everything.
+- Sorting compares **values**, falling back to the column's text for mixed types, and is stable.
+- `TuiLayout.FitColumns()` squeezes the widest column first, never the key column, and drops
+  trailing columns when squeezing is not enough. Dropped columns are still in the detail view.
+- `BrowserLauncher.CanOpen()` allows **http and https only**. A cell's text comes from wherever
+  the command read it, and shell-executing arbitrary text runs a program if it names one.
+- Ctrl-C **closes the viewer** instead of ending the process, which would otherwise leave the
+  terminal in the alternate screen. Running out of input (`InvalidOperationException` from
+  `ReadKey`, which is what a redirected stdin and an empty `TestConsole` both give) closes it too.
 
 Ctrl-C cancels the **command**, not the interface; a second press within the same run is left
 to the runtime, which ends the process. Progress is redrawn in place only on a terminal —

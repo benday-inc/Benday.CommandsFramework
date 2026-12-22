@@ -22,7 +22,8 @@ public sealed class TuiRunResult
         CommandResult result,
         IReadOnlyList<TuiOutputLine> output,
         TimeSpan duration,
-        Exception? exception = null)
+        Exception? exception = null,
+        IReadOnlyList<DataFormatting.CommandTable>? tables = null)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -30,6 +31,7 @@ public sealed class TuiRunResult
         Output = output ?? [];
         Duration = duration;
         Exception = exception;
+        Tables = tables ?? [];
     }
 
     /// <summary>
@@ -52,6 +54,12 @@ public sealed class TuiRunResult
     /// treat as an ordinary failure. Null otherwise.
     /// </summary>
     public Exception? Exception { get; }
+
+    /// <summary>
+    /// The tables the command wrote, as rows, in the order it wrote them. They are in
+    /// Output as well, as the text a console would have shown.
+    /// </summary>
+    public IReadOnlyList<DataFormatting.CommandTable> Tables { get; }
 
     /// <summary>
     /// How the run ended.

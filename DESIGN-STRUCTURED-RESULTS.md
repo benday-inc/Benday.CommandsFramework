@@ -1,6 +1,6 @@
 # Design: structured results and the result viewer
 
-Status: **in progress**. Phase 1 is implemented; 2 onwards are not.
+Status: **in progress**. Phases 1 and 2 are implemented; 3 onwards are not.
 
 A way for a command to hand back rows instead of text, and a screen in the TUI that lets a
 person sort them, filter them, look at one, and run another command on it. Companion to
@@ -291,7 +291,7 @@ Each phase ships on its own.
 1. **Tables in core** — done, except for the tools. `CommandTable`, `WriteTable`, the `TableFormatter` overload, the
    test provider's `Tables`. Console output unchanged. Convert the five `FormatTable()`
    call sites in the tools.
-2. **Viewer, read-only.** Model, screen, sort, filter, detail, copy, open link. Already
+2. **Viewer, read-only** — done. Model, screen, sort, filter, detail, copy, open link. Already
    useful with phase 1 alone.
 3. **Row actions.** The attribute, registry checks, argument carry-over, navigation stack,
    refresh.
@@ -341,3 +341,30 @@ Each phase ships on its own.
   published package, so that waits for 6.1.0 to be on NuGet.
 - **Core and Tui share a version** — the publish workflow refuses to release when they differ —
   so Tui is 6.1.0 as well, with nothing changed in it.
+
+## Corrections found while implementing phase 2
+
+- **The filter is not `FuzzyMatch`.** The design said it would be. Fuzzy matching finds a
+  command from a few scattered letters, and against rows of data that matches nearly every
+  row. The filter is whole words, all of which have to appear somewhere in the row's visible
+  columns.
+- **There is no `TuiOutputItem`.** The design had the provider's output become a list of
+  items that are either a line or a table. Instead a table is recorded on `Tables` and its
+  text is written to `Lines` as it always would have been. Nothing that reads `Lines` had to
+  change, and the viewer only needs the tables.
+- **The inline cap lives on the provider** (`InlineTableRowLimit`) and is only set when the
+  console is interactive. Where the viewer cannot be opened, the transcript is the only copy
+  of the rows and gets all of them.
+- **The key column is never squeezed**, which the design implied and did not say. A GUID is
+  often the widest column and is useless cut short.
+- **Ctrl-C closes the viewer.** Not in the design. Left alone it ends the process from inside
+  the alternate screen and the terminal stays there.
+- **Only http and https addresses are opened.** Not in the design. A link column holds
+  whatever the command read from a server, and handing arbitrary text to the operating
+  system to open would run a program if the text named one.
+- **`r` to re-run is not here.** It belongs with the navigation stack in phase 3, which is
+  where a result knows the command line that produced it.
+- **The detail view does not scroll.** Up and down move to the neighbouring row instead, and
+  a row with more columns than fit says so. Worth revisiting if a real table hits it.
+- **Opened from the form's run step only.** A table written by a command run some other way
+  has nowhere to offer the viewer from yet.

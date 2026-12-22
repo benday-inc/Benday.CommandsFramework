@@ -837,6 +837,13 @@ What the interface does:
   channels kept visually apart and progress redrawn in place. A command that prompts is asked
   through the interface, so `Prompt()` and `PromptForYesNo()` work with no knowledge that
   they are inside one. Ctrl-C cancels the command rather than the interface.
+- **Look through the rows** a command wrote with [`WriteTable()`](#commandtable). After the
+  run, enter opens the table full screen: arrow keys to move, `s` to sort by the next column
+  (numbers and dates sort as what they are), `/` to filter to rows containing every word
+  typed, enter for every column of one row including the hidden ones, `c` to copy what
+  identifies the row, and `o` to open a column marked `AsLink()` in the browser. `?` lists
+  the keys. A command that still writes its table with `WriteLine()` runs as it always did;
+  it just has no rows to look through.
 
 Running in process is what makes this different from `cmdui`: the form holds the real
 `IArgument` objects rather than a JSON mirror of them, so validating a field is a direct call

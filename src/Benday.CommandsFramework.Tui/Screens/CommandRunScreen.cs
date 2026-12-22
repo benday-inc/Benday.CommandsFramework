@@ -65,6 +65,13 @@ internal sealed class CommandRunScreen
         // prompts already handles.
         _Runner.Input.Reader = interactive == true ? Ask : null;
 
+        // where the rows can be looked through afterwards, a long table gets its first
+        // screenful in the transcript and a line saying how many there are. Where they
+        // cannot, the transcript is the only copy and gets all of them.
+        _Runner.Output.InlineTableRowLimit = interactive == true
+            ? TuiLayout.GetInlineTableRows(_Console.Profile.Height)
+            : null;
+
         using var interrupt = interactive == true
             ? CtrlCHandler.Hook(_Console, cancellation)
             : null;
@@ -83,6 +90,7 @@ internal sealed class CommandRunScreen
             _Runner.Output.LineWritten -= RenderLine;
             _Runner.Output.ProgressReported -= RenderProgress;
             _Runner.Input.Reader = null;
+            _Runner.Output.InlineTableRowLimit = null;
         }
     }
 

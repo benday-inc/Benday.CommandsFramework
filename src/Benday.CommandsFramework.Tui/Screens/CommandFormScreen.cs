@@ -417,9 +417,15 @@ internal sealed class CommandFormScreen
     /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        await new CommandRunScreen(_Console, _Runner!).ShowAsync(_Form, cancellationToken);
+        var result = await new CommandRunScreen(_Console, _Runner!)
+            .ShowAsync(_Form, cancellationToken);
 
-        if (_Console.Profile.Capabilities.Interactive == true)
+        if (result.Tables.Count > 0)
+        {
+            // rows are worth more than the text of them: offer to look through them
+            ResultTableScreen.Offer(_Console, result.Tables, cancellationToken);
+        }
+        else if (_Console.Profile.Capabilities.Interactive == true)
         {
             _Console.Prompt(
                 new TextPrompt<string>("[grey]Press enter to go back to the form.[/]")
