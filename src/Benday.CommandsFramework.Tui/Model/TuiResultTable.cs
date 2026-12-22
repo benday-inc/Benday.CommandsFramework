@@ -261,6 +261,70 @@ public sealed class TuiResultTable
     }
 
     /// <summary>
+    /// What can be done with a row, or null when rows here are only for looking at.
+    /// </summary>
+    public TuiRowActionSource? Actions { get; set; }
+
+    /// <summary>
+    /// Is there anything declared that could be done with a row of this table?
+    /// </summary>
+    public bool HasActions => Actions is not null && Actions.HasActionsFor(Table) == true;
+
+    /// <summary>
+    /// What can be done with the selected row. Empty when nothing can, or no row is selected.
+    /// </summary>
+    public IReadOnlyList<TuiRowAction> GetSelectedActions()
+    {
+        var row = SelectedRow;
+
+        return Actions is null || row is null ? [] : Actions.GetActions(Table, row);
+    }
+
+    /// <summary>
+    /// What enter does to the selected row: the first action that can be run on it, or null.
+    /// </summary>
+    public TuiRowAction? GetDefaultAction()
+    {
+        return GetSelectedActions().FirstOrDefault(x => x.IsAvailable == true);
+    }
+
+    /// <summary>
+    /// Takes on another view's filter, sort and selection, for showing the same table again
+    /// after it has been fetched afresh.
+    /// </summary>
+    /// <remarks>
+    /// The sort is found again by the column's key and the selection by the row's key,
+    /// because the columns and rows are new objects even when nothing about them changed.
+    /// A table with no key column keeps the selection where it was in the list.
+    /// </remarks>
+    /// <param name="other">The view being replaced</param>
+    public void CopyViewFrom(TuiResultTable other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+
+        Filter = other.Filter;
+
+        SortColumn = other.SortColumn is null
+            ? null
+            : Columns.FirstOrDefault(
+                x => ArgumentCollection.ArgumentNameComparer.Equals(x.Key, other.SortColumn.Key));
+
+        IsSortDescending = SortColumn is not null && other.IsSortDescending;
+
+        Refresh(null);
+
+        var key = other.SelectedRow?.KeyText;
+
+        var index = key is null
+            ? -1
+            : _Rows.FindIndex(x => string.Equals(x.KeyText, key, StringComparison.Ordinal));
+
+        SelectedIndex = 0;
+
+        Move(index >= 0 ? index : other.SelectedIndex);
+    }
+
+    /// <summary>
     /// One line saying what is being shown: how many rows, narrowed by what, in what order.
     /// </summary>
     public string GetSummary()

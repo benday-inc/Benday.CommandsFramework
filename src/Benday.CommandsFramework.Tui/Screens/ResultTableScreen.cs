@@ -23,6 +23,7 @@ internal sealed class ResultTableScreen
     {
         List,
         Detail,
+        Actions,
         Help
     }
 
@@ -41,6 +42,10 @@ internal sealed class ResultTableScreen
     private readonly Func<string, bool> _Copy;
     private readonly Func<string, bool> _Open;
     private readonly int[] _NaturalWidths;
+    private readonly bool _CanRefresh;
+
+    private ResultTableOutcome? _Outcome;
+    private int _ActionIndex;
 
     private Mode _Mode = Mode.List;
     private bool _IsEditingFilter;
@@ -55,14 +60,17 @@ internal sealed class ResultTableScreen
     /// <param name="table">What to show</param>
     /// <param name="copy">Puts text on the clipboard, or null for the system clipboard</param>
     /// <param name="open">Opens an address, or null for the system browser</param>
+    /// <param name="canRefresh">Whether whoever opened this can fetch the table again</param>
     public ResultTableScreen(
         IAnsiConsole console,
         TuiResultTable table,
         Func<string, bool>? copy = null,
-        Func<string, bool>? open = null)
+        Func<string, bool>? open = null,
+        bool canRefresh = false)
     {
         _Console = console;
         _Table = table;
+        _CanRefresh = canRefresh;
         _Copy = copy ?? Clipboard.TryCopy;
         _Open = open ?? BrowserLauncher.TryOpen;
 
@@ -93,9 +101,31 @@ internal sealed class ResultTableScreen
         IReadOnlyList<CommandTable> tables,
         CancellationToken cancellationToken)
     {
+        while (true)
+        {
+            var table = AskToBrowse(console, tables, cancellationToken);
+
+            if (table is null)
+            {
+                return;
+            }
+
+            new ResultTableScreen(console, new TuiResultTable(table)).Show(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Asks whether to look through the tables a run wrote, and which one.
+    /// </summary>
+    /// <returns>The table to show, or null to go back</returns>
+    public static CommandTable? AskToBrowse(
+        IAnsiConsole console,
+        IReadOnlyList<CommandTable> tables,
+        CancellationToken cancellationToken)
+    {
         if (tables.Count == 0 || console.Profile.Capabilities.Interactive == false)
         {
-            return;
+            return null;
         }
 
         var what = tables.Count == 1
@@ -112,17 +142,41 @@ internal sealed class ResultTableScreen
 
             if (key is null || key.Value.Key == ConsoleKey.Escape)
             {
+                return null;
+            }
+
+            if (key.Value.Key == ConsoleKey.Enter)
+            {
+                return tables.Count == 1 ? tables[0] : Choose(console, tables);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Waits for enter, under a line saying where it goes.
+    /// </summary>
+    public static void WaitForEnter(
+        IAnsiConsole console, string message, CancellationToken cancellationToken)
+    {
+        if (console.Profile.Capabilities.Interactive == false)
+        {
+            return;
+        }
+
+        console.MarkupLine($"[grey]{Markup.Escape(message)}[/]");
+
+        while (cancellationToken.IsCancellationRequested == false)
+        {
+            var key = ReadKey(console, cancellationToken);
+
+            if (key is null ||
+                key.Value.Key == ConsoleKey.Enter ||
+                key.Value.Key == ConsoleKey.Escape)
+            {
                 return;
             }
-
-            if (key.Value.Key != ConsoleKey.Enter)
-            {
-                continue;
-            }
-
-            var table = tables.Count == 1 ? tables[0] : Choose(console, tables);
-
-            new ResultTableScreen(console, new TuiResultTable(table)).Show(cancellationToken);
         }
     }
 
@@ -147,15 +201,26 @@ internal sealed class ResultTableScreen
     }
 
     /// <summary>
-    /// Shows the table until it is closed.
+    /// Shows the table until it is closed, or until something is asked for that this screen
+    /// cannot do itself: running a command on a row, or fetching the table again.
     /// </summary>
+    /// <remarks>
+    /// Running a command writes a transcript, and that belongs on the ordinary screen where
+    /// it can be scrolled back through, not in here. So this leaves, says what was asked
+    /// for, and is shown again afterwards with everything where it was.
+    /// </remarks>
     /// <param name="cancellationToken">Closes the interface</param>
-    public void Show(CancellationToken cancellationToken)
+    /// <returns>Why it was left</returns>
+    public ResultTableOutcome Show(CancellationToken cancellationToken)
     {
+        _Outcome = null;
+        _DrawnWidth = 0;
+        _DrawnHeight = 0;
+
         if (_Console.Profile.Capabilities.Interactive == false)
         {
             // nothing is going to press a key
-            return;
+            return ResultTableOutcome.Closed;
         }
 
         using var closing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -190,6 +255,8 @@ internal sealed class ResultTableScreen
                 System.Console.CancelKeyPress -= onInterrupt;
             }
         }
+
+        return _Outcome ?? ResultTableOutcome.Closed;
     }
 
     private static bool TryHook(ConsoleCancelEventHandler handler)
@@ -279,6 +346,11 @@ internal sealed class ResultTableScreen
             return true;
         }
 
+        if (_Mode == Mode.Actions)
+        {
+            return HandleActionsKey(key);
+        }
+
         switch (key.Key)
         {
             case ConsoleKey.UpArrow:
@@ -306,8 +378,7 @@ internal sealed class ResultTableScreen
                 return true;
 
             case ConsoleKey.Enter:
-                ToggleDetail();
-                return true;
+                return RunDefaultActionOrShowDetail(openFormFirst: false);
 
             case ConsoleKey.Escape:
                 return GoBack();
@@ -321,6 +392,16 @@ internal sealed class ResultTableScreen
 
             case 'q':
                 return GoBack();
+
+            case 'a':
+                ShowActions();
+                break;
+
+            case 'e' when _Table.GetDefaultAction() is not null:
+                return RunDefaultActionOrShowDetail(openFormFirst: true);
+
+            case 'r' when _CanRefresh == true:
+                return Leave(ResultTableOutcome.Refresh);
 
             case '/' when _Mode == Mode.List:
                 // starts from the filter there is, so it can be added to
@@ -354,6 +435,117 @@ internal sealed class ResultTableScreen
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Leaves the screen with something for whoever opened it to do.
+    /// </summary>
+    private bool Leave(ResultTableOutcome outcome)
+    {
+        _Outcome = outcome;
+        _Mode = Mode.List;
+
+        return false;
+    }
+
+    /// <summary>
+    /// What enter does: runs the row's first action when it has one, and otherwise shows
+    /// the row, which is all there is to do with it.
+    /// </summary>
+    private bool RunDefaultActionOrShowDetail(bool openFormFirst)
+    {
+        var action = _Table.GetDefaultAction();
+
+        if (action is null)
+        {
+            ToggleDetail();
+
+            return true;
+        }
+
+        return Leave(ResultTableOutcome.Run(action, openFormFirst));
+    }
+
+    private void ShowActions()
+    {
+        if (_Table.SelectedRow is null)
+        {
+            return;
+        }
+
+        if (_Table.GetSelectedActions().Count == 0)
+        {
+            _Message = _Table.HasActions == true
+                ? "There is nothing to run on this row."
+                : "There is nothing to run on these rows.";
+
+            return;
+        }
+
+        _ActionIndex = 0;
+        _Mode = Mode.Actions;
+    }
+
+    /// <summary>
+    /// Takes a key while the list of what can be done with the row is showing.
+    /// </summary>
+    private bool HandleActionsKey(ConsoleKeyInfo key)
+    {
+        var actions = _Table.GetSelectedActions();
+
+        _ActionIndex = Math.Min(Math.Max(_ActionIndex, 0), Math.Max(actions.Count - 1, 0));
+
+        switch (key.Key)
+        {
+            case ConsoleKey.UpArrow:
+                _ActionIndex = Math.Max(_ActionIndex - 1, 0);
+                return true;
+
+            case ConsoleKey.DownArrow:
+                _ActionIndex = Math.Min(_ActionIndex + 1, Math.Max(actions.Count - 1, 0));
+                return true;
+
+            case ConsoleKey.Escape:
+                _Mode = Mode.List;
+                return true;
+
+            case ConsoleKey.Enter:
+                return RunSelectedAction(actions, openFormFirst: false);
+        }
+
+        switch (key.KeyChar)
+        {
+            case 'e':
+                return RunSelectedAction(actions, openFormFirst: true);
+
+            case 'q':
+            case 'a':
+                _Mode = Mode.List;
+                break;
+        }
+
+        return true;
+    }
+
+    private bool RunSelectedAction(IReadOnlyList<TuiRowAction> actions, bool openFormFirst)
+    {
+        if (actions.Count == 0)
+        {
+            _Mode = Mode.List;
+
+            return true;
+        }
+
+        var action = actions[_ActionIndex];
+
+        if (action.IsAvailable == false)
+        {
+            _Message = action.UnavailableReason;
+
+            return true;
+        }
+
+        return Leave(ResultTableOutcome.Run(action, openFormFirst));
     }
 
     /// <summary>
@@ -481,6 +673,7 @@ internal sealed class ResultTableScreen
         var lines = _Mode switch
         {
             Mode.Detail => GetDetailLines(width, height),
+            Mode.Actions => GetActionLines(),
             Mode.Help => GetHelpLines(),
             _ => GetListLines(width, height)
         };
@@ -680,30 +873,88 @@ internal sealed class ResultTableScreen
         }
     }
 
-    private static List<(string, LineStyle)> GetHelpLines()
+    /// <summary>
+    /// What can be done with the selected row, one to a line. One that cannot be run is
+    /// listed with the reason, because it is a mistake in the tool and should be seen.
+    /// </summary>
+    private List<(string, LineStyle)> GetActionLines()
     {
-        var keys = new (string Key, string Does)[]
-        {
-            ("up, down", "move one row"),
-            ("page up, page down", "move one screen"),
-            ("home, end", "first row, last row"),
-            ("enter or d", "show every column of the row, and back again"),
-            ("/", "filter: rows that contain every word typed"),
-            ("s", "sort by the next column, and after the last, not at all"),
-            ("S", "turn the sort the other way up"),
-            ("c", "copy what identifies the row"),
-            ("C", "copy the whole row, tab separated"),
-            ("o", "open the row's link in the browser"),
-            ("esc or q", "back: out of the detail, then the filter, then this screen")
-        };
+        var row = _Table.SelectedRow;
+        var key = row?.KeyText;
 
         var lines = new List<(string, LineStyle)>
         {
-            ("Keys", LineStyle.Title),
+            (_Table.Title, LineStyle.Title),
+            (key is null
+                ? $"Row {_Table.SelectedIndex + 1} of {_Table.Rows.Count}"
+                : $"Row {_Table.SelectedIndex + 1} of {_Table.Rows.Count}: {TuiLayout.ToSingleLine(key)}",
+                LineStyle.Dim),
             (string.Empty, LineStyle.Normal)
         };
 
-        lines.AddRange(keys.Select(x => ($"  {x.Key,-20}{x.Does}", LineStyle.Normal)));
+        var actions = _Table.GetSelectedActions();
+
+        for (var index = 0; index < actions.Count; index++)
+        {
+            var action = actions[index];
+            var selected = index == _ActionIndex;
+
+            var text = action.IsAvailable == true
+                ? $"{action.Name}  ({action.Command!.PathAsString})"
+                : $"{action.Name}  (cannot be run: {action.UnavailableReason})";
+
+            lines.Add((
+                (selected == true ? "> " : "  ") + text,
+                selected == true
+                    ? LineStyle.Selected
+                    : action.IsAvailable == true ? LineStyle.Normal : LineStyle.Dim));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The keys, leaving out the ones that do nothing for this table so that the list fits
+    /// in a short window.
+    /// </summary>
+    private List<(string, LineStyle)> GetHelpLines()
+    {
+        var keys = new List<(string Key, string Does)>
+        {
+            ("arrows, page, home/end", "move"),
+            ("d", "show every column of the row, and back again")
+        };
+
+        if (_Table.HasActions == true)
+        {
+            keys.Add(("enter", "run the row's first action"));
+            keys.Add(("a", "choose from everything that can be run on the row"));
+            keys.Add(("e", "the first action, stopping at its form before it runs"));
+        }
+        else
+        {
+            keys.Add(("enter", "show every column of the row"));
+        }
+
+        if (_CanRefresh == true)
+        {
+            keys.Add(("r", "run the command again and show what it writes now"));
+        }
+
+        keys.Add(("/", "filter: rows that contain every word typed"));
+        keys.Add(("s, S", "sort by the next column; S turns it the other way up"));
+        keys.Add(("c, C", "copy what identifies the row; C copies all of it"));
+
+        if (_Table.LinkColumn is not null)
+        {
+            keys.Add(("o", "open the row's link in the browser"));
+        }
+
+        keys.Add(("esc or q", "back: out of the detail, then the filter, then this screen"));
+
+        var lines = new List<(string, LineStyle)> { ("Keys", LineStyle.Title) };
+
+        lines.AddRange(keys.Select(x => ($"  {x.Key,-24}{x.Does}", LineStyle.Normal)));
 
         return lines;
     }
@@ -727,9 +978,42 @@ internal sealed class ResultTableScreen
             return "Press any key to go back.";
         }
 
+        if (_Mode == Mode.Actions)
+        {
+            return "up/down choose  enter run  e its form first  esc back";
+        }
+
+        var action = _Table.GetDefaultAction();
+
+        // what enter does comes first after moving, because it is the thing most likely
+        // to be wanted and the first to be believed
+        var enter = action is null ? "enter detail" : $"enter {action.Name.ToLowerInvariant()}";
+
         var hints = _Mode == Mode.Detail
-            ? new List<string> { "up/down other rows", "c copy" }
-            : new List<string> { "up/down move", "enter detail", "/ filter", "s sort", "c copy" };
+            ? new List<string> { "up/down other rows" }
+            : new List<string> { "up/down move", enter, "/ filter", "s sort" };
+
+        if (_Mode == Mode.Detail && action is not null)
+        {
+            hints.Add(enter);
+        }
+
+        if (_Table.HasActions == true)
+        {
+            hints.Add("a actions");
+        }
+
+        if (_Mode != Mode.Detail && action is not null)
+        {
+            hints.Add("d detail");
+        }
+
+        if (_Mode != Mode.Detail && _CanRefresh == true)
+        {
+            hints.Add("r refresh");
+        }
+
+        hints.Add("c copy");
 
         if (_Table.LinkColumn is not null)
         {
@@ -750,4 +1034,47 @@ internal sealed class ResultTableScreen
     {
         return string.Join("  ", hints.Append(always));
     }
+}
+
+/// <summary>
+/// Why the screen showing a table was left.
+/// </summary>
+internal sealed class ResultTableOutcome
+{
+    private ResultTableOutcome(bool isRefresh, TuiRowAction? action, bool openFormFirst)
+    {
+        IsRefresh = isRefresh;
+        Action = action;
+        OpenFormFirst = openFormFirst;
+    }
+
+    /// <summary>
+    /// It was closed, and there is nothing to do.
+    /// </summary>
+    public static ResultTableOutcome Closed { get; } = new(false, null, false);
+
+    /// <summary>
+    /// The table is to be fetched again.
+    /// </summary>
+    public static ResultTableOutcome Refresh { get; } = new(true, null, false);
+
+    /// <summary>
+    /// A command is to be run on a row.
+    /// </summary>
+    public static ResultTableOutcome Run(TuiRowAction action, bool openFormFirst) =>
+        new(false, action, openFormFirst);
+
+    public bool IsClosed => IsRefresh == false && Action is null;
+
+    public bool IsRefresh { get; }
+
+    /// <summary>
+    /// What to run, or null.
+    /// </summary>
+    public TuiRowAction? Action { get; }
+
+    /// <summary>
+    /// Whether to stop at the command's form even when it could be run as it is.
+    /// </summary>
+    public bool OpenFormFirst { get; }
 }

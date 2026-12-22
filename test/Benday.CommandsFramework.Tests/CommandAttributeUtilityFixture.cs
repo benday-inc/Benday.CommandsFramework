@@ -55,7 +55,7 @@ public class CommandAttributeUtilityFixture
         CommandProgramOptionsInstance.UsesConfiguration = false;
 
         // bump this when a sample command is added -- that is the point of the check
-        var expectedCount = 33;
+        var expectedCount = 37;
         var sampleAssembly = typeof(Benday.CommandsFramework.Samples.SampleCommand1).Assembly;
 
         // act
@@ -77,7 +77,7 @@ public class CommandAttributeUtilityFixture
 
         var expectedNumberOfConfigCommands = 4;
 
-        var expectedCount = 33 + expectedNumberOfConfigCommands;
+        var expectedCount = 37 + expectedNumberOfConfigCommands;
         var sampleAssembly = typeof(Benday.CommandsFramework.Samples.SampleCommand1).Assembly;
 
         // act

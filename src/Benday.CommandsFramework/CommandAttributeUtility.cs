@@ -184,6 +184,57 @@ public class CommandAttributeUtility
             }
         }
 
+        problems.AddRange(GetRowActionArgumentProblems(containingAssembly));
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Finds row actions that supply an argument the command they run does not define.
+    /// </summary>
+    /// <remarks>
+    /// The registry already reports an action whose command does not exist. This goes one
+    /// further and needs the target's arguments, which means instantiating it -- so it is
+    /// here with the other checks that pay that cost, rather than in the registry.
+    /// </remarks>
+    private List<string> GetRowActionArgumentProblems(Assembly containingAssembly)
+    {
+        var problems = new List<string>();
+        var registry = GetRegistry(containingAssembly);
+
+        foreach (var registration in registry.Registrations)
+        {
+            foreach (var action in registration.RowActions)
+            {
+                var target = registry.Find(action.CommandName);
+
+                if (target is null)
+                {
+                    // reported by the registry
+                    continue;
+                }
+
+                var defined = GetCommandUsage(target, containingAssembly).Arguments;
+
+                foreach (var name in action.Arguments.Keys)
+                {
+                    var isDefined = defined.Any(x =>
+                        ArgumentCollection.ArgumentNameComparer.Equals(x.Name, name) == true ||
+                        (x.IsPositionalSource == false &&
+                         string.IsNullOrWhiteSpace(x.Alias) == false &&
+                         ArgumentCollection.ArgumentNameComparer.Equals(x.Alias, name) == true));
+
+                    if (isDefined == false)
+                    {
+                        problems.Add(
+                            $"Row action '{action.Name}' on command " +
+                            $"'{registration.PathAsString}' supplies '{name}' to " +
+                            $"'{target.PathAsString}', which has no argument by that name.");
+                    }
+                }
+            }
+        }
+
         return problems;
     }
 

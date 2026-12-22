@@ -21,6 +21,10 @@ public static class ApplicationConstants
     public const string CommandAlias_ShowWidget = "showwidget";
     public const string CommandName_Progress = "progress";
     public const string CommandName_Table = "table";
+    public const string CommandName_Parts = "parts";
+    public const string CommandName_PartShow = "part-show";
+    public const string CommandName_PartHistory = "part-history";
+    public const string CommandName_PartRetire = "part-retire";
     public const string CommandName_CommandWithRules = "rulescommand";
     public const string CommandName_CommandWithDiscovery = "discoverycommand";
     public const string CommandName_CommandWithDefaultsAndRequiredArg = "defaultsandrequired";

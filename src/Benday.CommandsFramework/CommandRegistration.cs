@@ -13,8 +13,10 @@ public sealed class CommandRegistration
         CommandAttribute attribute,
         Assembly sourceAssembly,
         bool isBuiltIn,
-        IReadOnlyList<CommandAliasInfo> aliases)
+        IReadOnlyList<CommandAliasInfo> aliases,
+        IReadOnlyList<RowActionInfo>? rowActions = null)
     {
+        RowActions = rowActions ?? [];
         CommandType = commandType;
         Attribute = attribute;
         SourceAssembly = sourceAssembly;
@@ -105,6 +107,12 @@ public sealed class CommandRegistration
     /// and presets from CommandAliasAttribute alike.
     /// </summary>
     public IReadOnlyList<CommandAliasInfo> Aliases { get; }
+
+    /// <summary>
+    /// What a row of the table this command writes can be handed to, as declared with
+    /// RowActionAttribute. Empty for a command that declares none.
+    /// </summary>
+    public IReadOnlyList<RowActionInfo> RowActions { get; }
 
     /// <summary>
     /// The command's path as it is typed, for messages and usage output.

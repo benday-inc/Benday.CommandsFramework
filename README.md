@@ -74,6 +74,7 @@ Let us know by submitting an [issue](https://github.com/benday-inc/Benday.Comman
 - [Data Formatting Utilities](#data-formatting-utilities)
   - [TableFormatter](#tableformatter)
   - [CommandTable](#commandtable)
+  - [Row actions](#row-actions)
   - [CsvReader](#csvreader)
   - [CsvWriter](#csvwriter)
 - [Built-in Keywords](#built-in-keywords)
@@ -860,6 +861,14 @@ What the interface does:
   identifies the row, and `o` to open a column marked `AsLink()` in the browser. `?` lists
   the keys. A command that still writes its table with `WriteLine()` runs as it always did;
   it just has no rows to look through.
+- **Run a command on a row.** Where the command that wrote the table declares
+  [row actions](#row-actions), enter runs the first one on the selected row, `a` lists all of
+  them, and `e` stops at the command's form first. The row fills in the arguments. A command
+  that needs something the row does not have opens its form with the rest filled in. If the
+  command it runs writes a table too, that table opens, and esc comes back to the first one
+  exactly as it was left. `r` runs the listing command again, keeping the filter, the sort
+  and the selected row. `d` shows every column of the row, which is what enter does on a
+  table with no actions.
 
 Running in process is what makes this different from `cmdui`: the form holds the real
 `IArgument` objects rather than a JSON mirror of them, so validating a field is a direct call
@@ -949,6 +958,36 @@ var table = Assert.Single(output.Tables);
 Assert.Equal(3, table.Rows.Count);
 Assert.Equal("Grommet", table.Rows[2].GetText("Name"));
 ```
+
+### Row actions
+
+A command that lists things and a command that does something to one of them are usually both there already. `[RowAction]` joins them: it says a row of the table this command writes can be handed to that command.
+
+```csharp
+[Command(Name = "listworkitems")]
+[RowAction("Show", Command = "getworkitem", Arguments = ["id={Id}"])]
+[RowAction("Close", Command = "setworkitemstate",
+    Arguments = ["id={Id}", "state=Closed"], When = "State!=Closed")]
+public class ListWorkItemsCommand : Command
+```
+
+Nothing on a console changes. In the [terminal UI](#terminal-ui), enter on a row runs `getworkitem` for it.
+
+- **Arguments are written as they are on a `[CommandAlias]`**: `name=value`, or a bare name for a flag. `{Key}` is replaced with the text of the column that has that key, for the selected row.
+- **The first action is what enter does.** The rest are a key away.
+- **`When`** offers an action only on some rows: `Column=value` or `Column!=value`, compared without regard to case.
+- **`Table`** ties an action to one table by name, for a command that writes several. Without it the action applies to every table the command writes.
+- **Arguments carry over.** Whatever was typed for the listing command is handed to the next one wherever it has an argument by the same name, so an action does not have to repeat which server and which project. What the action sets wins. Values from stored configuration are not carried; the next command reads them itself.
+- **`Command` is the name as typed** — `widget show` for a command in a group — and can be an alias.
+
+A mistake in an action is otherwise only found by someone selecting a row and pressing a key, so check from a unit test:
+
+```csharp
+Assert.Empty(registry.Problems);                       // a command that does not exist, a duplicate, a bad When
+Assert.Empty(utility.GetArgumentProblems(assembly));   // an argument the command does not define
+```
+
+A `{Key}` naming a column the table does not have cannot be checked ahead of time, because columns only exist once a table is written. The action is listed as unavailable, with the reason.
 
 ### CsvReader
 

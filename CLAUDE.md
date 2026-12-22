@@ -483,6 +483,18 @@ That conversion is the one place keys are invented (`id`, `id_2`, `Column3`), be
 `TableFormatter` built from a query result can repeat a heading or leave one blank. The TUI
 overrides `WriteTable()` to keep the rows — see **Terminal UI** below.
 
+**`[RowAction]` joins a command that lists to a command that acts on one row.**
+`[RowAction("Show", Command = "getworkitem", Arguments = ["id={Id}"])]` goes on the command that
+writes the table; `{Key}` is a column key, `Table` ties it to one table of several, and
+`When = "State!=Closed"` limits the rows. It is an attribute rather than something said on the
+table at run time so that it can be **checked without running the command**: the registry scan
+puts them on `CommandRegistration.RowActions` (`RowActionInfo`, with the arguments and the
+condition already taken apart), `CommandRegistry.Problems` reports a missing name, a duplicate
+within one table, an unreadable `When`, or a command that is not there, and
+`GetArgumentProblems()` — which instantiates commands anyway — reports an argument the target does
+not define. `{Key}` cannot be checked ahead of time: columns only exist once a table is written.
+Core only declares and checks. Nothing in core acts on a row action; the TUI does.
+
 **Excel holds 32,767 characters in a cell** (`CsvWriter.ExcelMaxCellLength`), and past that it does
 not truncate — it fills the cell, loses track of the quoted field, and spills the remainder into
 following rows split on every comma, which misaligns everything below it. `CsvWriter.MaxFieldLength`
@@ -649,6 +661,33 @@ exactly `Height` lines each exactly `Width - 1` wide over the last one rather th
 - Ctrl-C **closes the viewer** instead of ending the process, which would otherwise leave the
   terminal in the alternate screen. Running out of input (`InvalidOperationException` from
   `ReadKey`, which is what a redirected stdin and an empty `TestConsole` both give) closes it too.
+
+**Row actions are resolved in `Model/TuiRowAction.cs` and run by `Screens/ResultsNavigator`.**
+`TuiRowActionSource.GetActions(table, row)` gives what can be done with one row. An action whose
+`When` the row does not meet is **left out**; an action that is broken — a `{Key}` or a `When`
+column the table does not have, a command that is not there — is **kept and says why**, because
+hiding it would hide a mistake in the tool. Presets are layered: what was carried, then the
+values of a `[CommandAlias]` the action runs through, then the action's own arguments.
+
+- **Carry-over is `TuiField.HasToBeTyped`**, the same test the command-line preview uses: exactly
+  what was on the originating command line, by argument name. A default or a stored value is not
+  carried, because the next command has its own of both. Names the target does not have are
+  dropped by `TuiCommandForm`'s preset handling, which already ignored unknown names.
+- **`ResultTableScreen.Show()` returns a `ResultTableOutcome`** — closed, run this action, or
+  refresh — rather than running anything. A run writes a transcript, which belongs on the
+  ordinary screen where it can be scrolled back through, so the viewer leaves the alternate
+  screen, the navigator runs the command, and the same screen object is shown again with its
+  filter, sort and selection untouched.
+- **The navigation stack is the call stack.** List → row's command → that command's table is
+  `BrowseAsync` calling itself. Coming back never re-runs anything, because the earlier table
+  never went away. `r` is the only thing that fetches again, and `TuiResultTable.CopyViewFrom()`
+  finds the sort column by key and the selected row by its key text in the new table.
+- **A table is offered after a run from a form and opened after a run from a row** (`askFirst`).
+  From a form the transcript is what was asked for; from a row the table is.
+- **An action that does not validate opens its form** with the row's values filled in, instead of
+  refusing. `e` opens the form even when it would validate.
+- `CommandFormScreen` takes the `TuiSession` so it can build a navigator; without one it falls
+  back to the read-only `ResultTableScreen.Offer()`.
 
 Ctrl-C cancels the **command**, not the interface; a second press within the same run is left
 to the runtime, which ends the process. Progress is redrawn in place only on a terminal —

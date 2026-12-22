@@ -293,8 +293,8 @@ Each phase ships on its own.
    call sites in the tools.
 2. **Viewer, read-only** — done. Model, screen, sort, filter, detail, copy, open link. Already
    useful with phase 1 alone.
-3. **Row actions.** The attribute, registry checks, argument carry-over, navigation stack,
-   refresh.
+3. **Row actions** — done. The attribute, registry checks, argument carry-over, navigation
+   stack, refresh.
 4. **Convert the list commands** in azdoutil and slnutil from `WriteLine` loops to
    `CommandTable.From()`. This is where the tools actually get the feature, and it is work
    in those repositories, not this one.
@@ -368,3 +368,39 @@ Each phase ships on its own.
   a row with more columns than fit says so. Worth revisiting if a real table hits it.
 - **Opened from the form's run step only.** A table written by a command run some other way
   has nowhere to offer the viewer from yet.
+
+## Corrections found while implementing phase 3
+
+- **`When` was added.** The design had no way to offer an action on some rows only, and the
+  first real example — close a work item — is wrong on a row that is already closed.
+  `When = "State!=Closed"`, one column, equals or not equals, case ignored. A row that does
+  not meet it does not list the action at all.
+- **A broken action is listed, not hidden.** The design said a placeholder naming a missing
+  column disables the action with the reason shown. The same now goes for a `When` naming a
+  missing column and for a command that does not exist. Only a condition the row fails
+  removes an action from the list.
+- **Carry-over is what was typed, not what was set.** The design said "any argument that was
+  on the originating command line". That is `TuiField.HasToBeTyped`, which already existed
+  for the command-line preview, so a default and a stored configuration value are both left
+  for the next command to work out for itself.
+- **An action can run a `[CommandAlias]`**, and gets its preset values, under the action's
+  own and over what was carried.
+- **The viewer does not run anything.** `Show()` returns what was asked for and the
+  navigator does it, because a run's transcript belongs on the ordinary screen. This is
+  also what made the screen testable without a command to run.
+- **The navigation stack is the call stack**, not a data structure. Nothing needed to walk
+  it or show it; if a breadcrumb is ever wanted, that changes.
+- **After a run from a row, a single table opens without asking.** After a run from a form
+  it is still offered. With more than one table the chooser is shown either way.
+- **Refresh replaces the result, not just the table**, so that with several tables the
+  chooser afterwards lists the fresh ones. The table is found again by name when the name is
+  unique and by position otherwise. A refresh that fails or writes no such table keeps the
+  old one on screen.
+- **`d` is the detail view** on every table, because enter is taken where there are actions.
+- **Duplicate action names are per table.** `Show` on table A and `Show` on table B is two
+  actions, not a mistake.
+- **Not in the schema.** `RowActions` is on `CommandRegistration` and not on `CommandInfo`,
+  so `--json` does not carry it and cmdui knows nothing of it. Nothing reads it there yet.
+- **Nothing confirms a destructive action.** Enter on a row runs the first action. A tool
+  should not make its first action one that changes something; a command that prompts
+  (`PromptForYesNo`) is asked through the interface as usual.

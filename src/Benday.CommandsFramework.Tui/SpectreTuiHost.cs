@@ -185,7 +185,8 @@ public sealed class SpectreTuiHost : ITuiHost
             using var form = TuiCommandForm.Open(
                 session.Options, session.CommandsAssembly, command, presetArguments);
 
-            await new CommandFormScreen(console, form, runner).ShowAsync(cancellationToken);
+            await new CommandFormScreen(console, form, runner, session)
+                .ShowAsync(cancellationToken);
         }
         catch (OperationCanceledException)
         {
